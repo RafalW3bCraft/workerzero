@@ -9,6 +9,7 @@ import { openStore, issueCredential } from '../gateway/store.js';
 import { createApp } from '../gateway/app.js';
 import { validateConfig, type Config } from '../gateway/config.js';
 import { Engine } from '../gateway/engine.js';
+import { guardTool, WorkerZeroBlockedError } from '../sdk/js/workerzero.js';
 
 async function fixture(options: { rate?: number; quota?: number } = {}) {
   let hits = 0; const bodies: any[] = [];
@@ -20,7 +21,7 @@ async function fixture(options: { rate?: number; quota?: number } = {}) {
   const us = up.listen(0, '127.0.0.1'); await new Promise<void>(r => us.once('listening', r));
   const url = 'http://127.0.0.1:' + (us.address() as any).port;
   const tool = { name: 'read', url: url + '/tool', method: 'POST' as const, agents: ['a'], fields: { email: { type: 'string' as const }, query: { type: 'string' as const } }, redact: ['email'], resultFields: ['accepted'], callsPerMinute: options.rate ?? 20, quota: options.quota ?? 100 };
-  const config: Config = validateConfig({ version: 1, retentionDays: 30, tools: [tool, { ...tool, name: 'send', approval: true }, { ...tool, name: 'export', denied: true }, { ...tool, name: 'redirect', url: url + '/redirect' }, { ...tool, name: 'large', url: url + '/large' }, { ...tool, name: 'error', url: url + '/error' }] });
+  const config: Config = validateConfig({ version: 1, retentionDays: 30, tools: [tool, { ...tool, name: 'send', approval: true }, { ...tool, name: 'export', denied: true }, { ...tool, name: 'drop_table' }, { ...tool, name: 'redirect', url: url + '/redirect' }, { ...tool, name: 'large', url: url + '/large' }, { ...tool, name: 'error', url: url + '/error' }] });
   const dir = mkdtempSync(path.join(tmpdir(), 'wz-test-')); const file = path.join(dir, 'db.sqlite');
   const db = openStore(file);
   const admin = issueCredential(db, 'admin', 'admin'); const agent = issueCredential(db, 'a', 'agent'); const other = issueCredential(db, 'b', 'agent');
@@ -33,7 +34,7 @@ async function fixture(options: { rate?: number; quota?: number } = {}) {
     return { status: r.status, data: await r.json() };
   };
   const submit = (tool = 'read', args: any = {}, key = randomUUID()) => call('/v1/executions', { tool, arguments: args }, agent, key);
-  return { db, file, engine, config, admin, agent, other, call, submit, bodies, hits: () => hits, advance: (ms: number) => { clock += ms; }, cleanup: async () => { await Promise.all([new Promise<void>(r => server.close(() => r())), new Promise<void>(r => us.close(() => r()))]); db.close(); rmSync(dir, { recursive: true }); } };
+  return { db, file, engine, config, admin, agent, other, base, call, submit, bodies, hits: () => hits, advance: (ms: number) => { clock += ms; }, cleanup: async () => { await Promise.all([new Promise<void>(r => server.close(() => r())), new Promise<void>(r => us.close(() => r()))]); db.close(); rmSync(dir, { recursive: true }); } };
 }
 test('gateway executes allowed tools, blocks restricted/unknown/invalid calls, sanitizes arguments and results', async () => {
   const f = await fixture();
@@ -175,5 +176,61 @@ test('advisory policy testing never executes or consumes quota; credential rotat
     const rotation = await f.call('/v1/admin/agents/a/rotate', {}, f.admin);
     assert.equal((await f.submit()).status, 401);
     assert.equal((await f.call('/v1/executions', { tool: 'read', arguments: {} }, rotation.data.token)).data.state, 'succeeded');
+  } finally { await f.cleanup(); }
+});
+
+test('local SDK passes through clean arguments and redacts email, phone, SSN and key in place', async () => {
+  const f = await fixture();
+  try {
+    const protect = guardTool('read', (args: { query: string }) => args.query, { token: f.agent, baseUrl: f.base });
+    assert.equal(await protect({ query: 'ticket 25' }), 'ticket 25');
+    const sensitive = 'dev@example.test, (202) 555-0191, 000-12-3456, sk-demo0123456789';
+    assert.equal(await protect({ query: sensitive }), '[REDACTED_EMAIL], [REDACTED_PHONE], [REDACTED_SSN], [REDACTED_KEY]');
+    assert.equal(f.hits(), 0);
+    for (const text of sensitive.split(', ')) assert(!JSON.stringify(f.db.prepare('SELECT args FROM executions').all()).includes(text));
+    const blocked = guardTool('drop_table', () => assert.fail('Blocked local function ran'), { token: f.agent, baseUrl: f.base });
+    await assert.rejects(blocked({}), { name: 'WorkerZeroBlockedError', reason: 'TOOL_DENIED' });
+  } finally { await f.cleanup(); }
+});
+
+test('guard locks the agent on its 21st same-tool call and retains that lock', async () => {
+  const f = await fixture({ rate: 50 });
+  try {
+    const submit = () => f.call('/intercept', { mode: 'guard', toolName: 'read', toolArgs: {} });
+    for (let i = 0; i < 20; i++) assert.equal((await submit()).data.decision, 'ALLOW');
+    assert.deepEqual((await submit()).data, { decision: 'BLOCK', reason: 'RATE_LIMIT_EXCEEDED' });
+    f.advance(61_000);
+    assert.equal((await submit()).data.reason, 'AGENT_LOCKED');
+  } finally { await f.cleanup(); }
+});
+
+for (const [limit, over] of [
+  [{ tokens: 5000 }, { tokens: 1 }],
+  [{ costUsd: 5 }, { costUsd: 0.01 }]
+]) test('guard locks over ' + Object.keys(limit)[0] + ' budget across tools', async () => {
+  const f = await fixture();
+  try {
+    const submit = (toolName: string, usage: { tokens?: number; costUsd?: number }) => f.call('/intercept', { mode: 'guard', toolName, toolArgs: {}, usage });
+    assert.equal((await submit('read', limit)).data.decision, 'ALLOW');
+    assert.equal((await submit('send', over)).data.reason, 'BUDGET_EXCEEDED');
+    assert.equal((await submit('read', {})).data.reason, 'AGENT_LOCKED');
+    assert.equal(f.hits(), 0);
+  } finally { await f.cleanup(); }
+});
+
+test('guard approval is private, releases sanitized arguments and never dispatches HTTP', async () => {
+  const f = await fixture();
+  try {
+    const e = await f.call('/intercept', { mode: 'guard', toolName: 'send', toolArgs: { query: 'dev@example.test' } });
+    assert.equal(e.data.decision, 'PENDING');
+    const approval = '/approvals/' + e.data.approvalId;
+    assert.equal((await f.call(approval + '/status', undefined, f.other)).status, 404);
+    assert.equal((await f.call(approval + '/approve', {})).status, 403);
+    assert.equal((await f.call(approval + '/status')).data.status, 'pending');
+    assert.equal((await f.call(approval + '/approve', {}, f.admin)).data.state, 'authorized');
+    assert.deepEqual((await f.call(approval + '/status')).data, { status: 'approved', sanitizedArgs: { query: '[REDACTED_EMAIL]' } });
+    assert.equal(f.hits(), 0);
+    const timed = guardTool('send', () => assert.fail('Pending action ran locally'), { token: f.agent, baseUrl: f.base, timeoutMs: 500, pollIntervalMs: 20 });
+    await assert.rejects(timed({}), WorkerZeroBlockedError);
   } finally { await f.cleanup(); }
 });

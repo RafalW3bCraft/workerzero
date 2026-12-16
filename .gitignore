@@ -6,6 +6,9 @@ data/
 *.db
 *.db-wal
 *.db-shm
+*.db.lock
+.env
+__pycache__/
 *.sqlite*
 test-results/
 test-results-edge/

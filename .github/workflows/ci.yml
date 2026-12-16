@@ -19,6 +19,8 @@ jobs:
         if: runner.os == 'Linux'
       - run: npm run lint
       - run: npm test
+      - run: python -m unittest discover -s tests -p test_python_guard.py
+        if: runner.os == 'Linux'
       - run: npm run build
       - run: npm run setup
   browser:
@@ -43,5 +45,10 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker compose up -d --build --wait gateway
       - run: docker compose run --rm agent node --import tsx scripts/container.ts boundary
+      - name: Verify execution history survives a container restart
+        run: |
+          docker compose restart gateway
+          docker compose up -d --wait gateway
+          docker compose exec -T gateway node -e 'const db = require("better-sqlite3")(process.env.DB_PATH, { readonly: true, fileMustExist: true }); process.exit(db.prepare("SELECT 1 FROM executions WHERE state = ?").get("succeeded") ? 0 : 1)'
       - if: always()
         run: docker compose down -v

@@ -21,6 +21,14 @@ export function openStore(file: string) {
     CREATE INDEX IF NOT EXISTS events_created ON events(created);
     INSERT OR IGNORE INTO migrations VALUES(1);
   `);
+  db.transaction(() => {
+    if (db.prepare('SELECT 1 FROM migrations WHERE version=2').get()) return;
+    db.exec(`
+      ALTER TABLE executions ADD COLUMN mode TEXT NOT NULL DEFAULT 'gateway';
+      CREATE TABLE guard_budget(agent TEXT PRIMARY KEY, tokens INTEGER NOT NULL, micros INTEGER NOT NULL);
+      INSERT INTO migrations VALUES(2);
+    `);
+  }).immediate();
   return db;
 }
 export type Store = ReturnType<typeof openStore>;

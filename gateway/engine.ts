@@ -3,6 +3,7 @@ import { canonical, hash, sanitize, validateArgs, type Config } from './config.j
 import { audit, type Store } from './store.js';
 import { evaluate, reserve } from './policy.js';
 import { dispatch } from './transport.js';
+import { isDangerous, redactPatterns } from './guard-policy.js';
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 export class Engine {
@@ -37,25 +38,35 @@ export class Engine {
     if (!validateArgs(t!, args)) return { decision: 'BLOCK', reason: 'INVALID_ARGUMENTS' };
     return { decision: t!.approval ? 'PENDING' : 'ALLOW', reason: t!.approval ? 'APPROVAL_REQUIRED' : 'POLICY_PASS', arguments: sanitize(t!, args as any) };
   }
-  async submit(agent: string, body: any, idem: string) {
+  async submit(agent: string, body: any, idem: string, guard?: { tokens: number; micros: number }) {
     if (!body || typeof body.tool !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(body.tool) || Object.keys(body).some(k => !['tool', 'arguments'].includes(k))) throw new ApiError(400, 'Expected tool and arguments');
     if (!/^[A-Za-z0-9_-]{8,128}$/.test(idem)) throw new ApiError(400, 'Idempotency-Key must contain 8–128 letters, digits, underscores or hyphens');
-    const fingerprint = createHmac('sha256', this.fingerprintKey).update(canonical(body)).digest('hex');
+    const fingerprint = createHmac('sha256', this.fingerprintKey).update(canonical(guard ? { body, guard } : body)).digest('hex');
     const e = this.db.transaction(() => {
       const old = this.db.prepare('SELECT * FROM executions WHERE agent=? AND idem=?').get(agent, idem) as any;
       if (old) { if (old.fingerprint !== fingerprint) throw new ApiError(409, 'Idempotency key already used for another request'); return { row: old, fresh: false }; }
       const now = this.now();
       const t = this.config.tools.find(t => t.name === body.tool);
-      const check = this.check(agent, body.tool, body.arguments);
-      const blocked = check.decision === 'BLOCK';
-      const state = blocked ? 'blocked' : t!.approval ? 'pending' : 'running';
-      const args = blocked ? {} : check.arguments;
-      if (['QUOTA_EXCEEDED', 'RATE_LIMIT_EXCEEDED'].includes(check.reason)) this.db.prepare('UPDATE credentials SET locked=1 WHERE id=?').run(agent);
+      const policyTool = guard && t ? { ...t, callsPerMinute: Math.min(20, t.callsPerMinute) } : t;
+      let error = evaluate(this.db, agent, policyTool, now);
+      if (!error && guard && isDangerous(body.tool)) error = 'TOOL_DENIED';
+      if (!error && !validateArgs(t!, body.arguments)) error = 'INVALID_ARGUMENTS';
+      if (!error && guard) {
+        const usage = this.db.prepare('SELECT tokens,micros FROM guard_budget WHERE agent=?').get(agent) as { tokens: number; micros: number } | undefined;
+        if ((usage?.tokens ?? 0) + guard.tokens > 5000 || (usage?.micros ?? 0) + guard.micros > 5000000) error = 'BUDGET_EXCEEDED';
+        else this.db.prepare(`INSERT INTO guard_budget VALUES(?,?,?) ON CONFLICT(agent) DO UPDATE SET tokens=tokens+excluded.tokens,micros=micros+excluded.micros`).run(agent, guard.tokens, guard.micros);
+      }
+      const blocked = error !== null;
+      const clean = blocked ? {} : sanitize(t!, body.arguments);
+      const args = guard ? redactPatterns(clean) : clean;
+      const state = blocked ? 'blocked' : t!.approval ? 'pending' : guard ? 'authorized' : 'running';
+      const reason = error ?? (t!.approval ? 'APPROVAL_REQUIRED' : 'POLICY_PASS');
+      if (['QUOTA_EXCEEDED', 'RATE_LIMIT_EXCEEDED', 'BUDGET_EXCEEDED'].includes(reason)) this.db.prepare('UPDATE credentials SET locked=1 WHERE id=?').run(agent);
       // Pending requests consume call budget too, preventing approval-queue floods.
       if (!blocked) reserve(this.db, agent, body.tool, now);
       const id = randomUUID();
-      this.db.prepare('INSERT INTO executions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL)').run(id, agent, idem, fingerprint, body.tool, JSON.stringify(args), this.version, state, check.reason, now, now, now + 30 * 60_000);
-      audit(this.db, id, `${state}:${check.reason}`, now);
+      this.db.prepare('INSERT INTO executions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL,?)').run(id, agent, idem, fingerprint, body.tool, JSON.stringify(args), this.version, state, reason, now, now, now + 30 * 60_000, guard ? 'guard' : 'gateway');
+      audit(this.db, id, `${state}:${reason}`, now);
       return { row: this.get(id), fresh: true };
     }).immediate();
     if (e.fresh && e.row.state === 'running') await this.execute(e.row);
@@ -74,7 +85,8 @@ export class Engine {
       if (e.expires <= this.now()) { this.change(id, 'expired', 'APPROVAL_EXPIRED'); return null; }
       if (!approve) { this.change(id, 'denied', 'ADMIN_DENIED'); return null; }
       if (e.policy !== this.version) { this.change(id, 'blocked', 'POLICY_CHANGED'); return null; }
-      const t = this.config.tools.find(t => t.name === e.tool);
+      const registered = this.config.tools.find(t => t.name === e.tool);
+      const t = registered && e.mode === 'guard' ? { ...registered, callsPerMinute: Math.min(20, registered.callsPerMinute) } : registered;
       // The pending request already reserved one slot. Exclude its own reservation
       // when rechecking quota, while still checking current lock and permissions.
       const usage = this.db.prepare('SELECT * FROM usage WHERE agent=? AND tool=?').get(e.agent, e.tool) as any;
@@ -88,6 +100,10 @@ export class Engine {
       if (!ownRateReservation) {
         this.db.prepare(`UPDATE usage SET calls=CASE WHEN ?-started>=60000 THEN 1 ELSE calls+1 END,
           started=CASE WHEN ?-started>=60000 THEN ? ELSE started END WHERE agent=? AND tool=?`).run(this.now(), this.now(), this.now(), e.agent, e.tool);
+      }
+      if (e.mode === 'guard') {
+        this.change(id, 'authorized', 'ADMIN_APPROVED');
+        return null;
       }
       this.change(id, 'running', 'ADMIN_APPROVED');
       return this.get(id);

@@ -1,7 +1,16 @@
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, renameSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import Database from 'better-sqlite3';
 const mode = process.argv[2];
 if (mode === 'init') {
+  // Copy an alpha volume with SQLite's backup API so committed WAL data is included.
+  const legacy = 'data/workerzero.sqlite';
+  const destination = process.env.DB_PATH;
+  if (destination && !existsSync(destination) && existsSync(legacy) && existsSync('data/credentials.json')) {
+    const old = new Database(legacy, { readonly: true, fileMustExist: true });
+    try { await old.backup(destination + '.migrating'); } finally { old.close(); }
+    renameSync(destination + '.migrating', destination);
+  }
   await import('./setup.js');
   const secrets = JSON.parse(readFileSync('data/credentials.json', 'utf8'));
   writeFileSync('/agent-secrets/token', secrets.agentToken, { mode: 0o600 });

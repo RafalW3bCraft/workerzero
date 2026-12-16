@@ -1,4 +1,4 @@
-"""Dependency-free synchronous WorkerZero client. Python 3.10+."""
+"""Dependency-free synchronous client for gateway-owned executions."""
 import json
 import time
 import uuid

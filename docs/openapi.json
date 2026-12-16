@@ -703,7 +703,8 @@
     },
     "/intercept": {
       "post": {
-        "summary": "Deprecated advisory evaluation; never executes",
+        "summary": "Check a local tool call without dispatching it",
+        "description": "Use mode=guard to reserve policy limits and receive ALLOW, REDACT, BLOCK or PENDING. On REDACT use sanitizedArgs. On PENDING poll /approvals/{id}/status with the same agent credential. Omitting mode keeps the deprecated read-only preview behavior.",
         "parameters": [],
         "requestBody": {
           "required": true,
@@ -712,6 +713,18 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["guard"]
+                  },
+                  "usage": {
+                    "type": "object",
+                    "description": "Optional caller estimates, accumulated per agent in guard mode.",
+                    "properties": {
+                      "tokens": { "type": "integer", "minimum": 0 },
+                      "costUsd": { "type": "number", "minimum": 0 }
+                    }
+                  },
                   "toolName": {
                     "type": "string"
                   },
@@ -765,8 +778,7 @@
           "500": {
             "description": "Internal failure; inspect operation before retrying"
           }
-        },
-        "deprecated": true
+        }
       }
     },
     "/health": {

@@ -1,6 +1,8 @@
 services:
   init:
     build: .
+    environment:
+      DB_PATH: /app/data/workerzero.db
     command: ["node", "--import", "tsx", "scripts/container.ts", "init"]
     volumes:
       - gateway-data:/app/data
@@ -25,6 +27,7 @@ services:
         condition: service_started
     environment:
       WZ_CONFIG: config/docker-tools.json
+      DB_PATH: /app/data/workerzero.db
     ports:
       - "127.0.0.1:3000:3000"
     volumes:

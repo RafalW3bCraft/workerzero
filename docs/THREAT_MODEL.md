@@ -8,6 +8,8 @@ The operator, policy configuration, gateway process, host, database, and upstrea
 
 ## Data and execution semantics
 
+The local SDK asks the gateway for a policy decision before running a function in the caller's process. Its trust boundary includes the calling code. It cannot revoke a local call that has already received approval or protect against code that calls the underlying function directly. Reported token and cost estimates are accounting inputs from the caller. They do not establish actual upstream spending.
+
 - Only declared flat string, number, and boolean fields are accepted; nested arguments are unsupported in v1.
 - Redaction is field-based and replaces the entire configured string value before persistence or dispatch. It does not detect every possible secret. Operators must mark sensitive fields and avoid allowing secrets inside ordinary free-text fields.
 - Operators select permitted primitive result fields. Raw upstream bodies and error bodies are not recorded. A selected field is trusted as appropriate to disclose; do not select fields that can contain credentials.
@@ -23,7 +25,7 @@ The operator, policy configuration, gateway process, host, database, and upstrea
 
 ## Deployment limits
 
-One gateway process per data directory. A filesystem lock prevents accidental duplicate startup. After an unclean shutdown, confirm the old process is stopped before removing the lock file. SQLite counters and reservation changes use immediate transactions.
+One gateway process per database. A filesystem lock next to the database prevents accidental duplicate startup. After an unclean shutdown, confirm the old process is stopped before removing the lock file. SQLite counters and reservation changes use immediate transactions.
 
 Bind to loopback by default. If exposing remotely, use TLS and an appropriately secured reverse proxy. No wildcard CORS is enabled. Browser credentials remain in memory; polling requires administrator authentication. Do not embed administrator tokens in URLs.
 

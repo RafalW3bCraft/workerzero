@@ -8,6 +8,7 @@ Run these checks on the commit intended for release.
 | Dependency advisories | `npm audit --audit-level=moderate` |
 | Types, backend and build | `npm run lint`, `npm test`, `npm run build` |
 | Browser smoke tests | `npx playwright install chromium`, then `npm run test:browser` |
+| Python SDK | `python -m unittest discover -s tests -p test_python_guard.py` |
 | Container startup | `docker compose up -d --build --wait gateway` |
 | Agent network boundary | `docker compose run --rm agent node --import tsx scripts/container.ts boundary` |
 

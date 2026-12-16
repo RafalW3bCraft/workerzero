@@ -45,7 +45,7 @@ To repeat the demo, wait for the rate window to reset and resume demo-agent in A
 - Invalid administrator token: sign out, check your private setup file, and reconnect.
 - Readiness failure: check required upstream credential environment variables and the database.
 - Upstream unavailable: the operation may be unknown; inspect the upstream before retrying.
-- Stale lock: verify the old gateway stopped, then delete only data/gateway.lock.
+- Stale lock: verify the old gateway stopped, then remove only the `.lock` file next to the database named in the startup error.
 - Policy change: resubmit under a new idempotency key only after reviewing why the prior pending request was blocked.
 - Disconnected console: previously loaded data can be stale; refresh after fixing connectivity.
 
@@ -53,4 +53,8 @@ To repeat the demo, wait for the rate window to reset and resume demo-agent in A
 
 This is a deliberately versioned API migration. Existing unauthenticated audit, agent-control, and approval endpoints are removed. The old database is not imported because it may contain raw secrets. Archive it securely if needed; do not commit it.
 
-The new database lives in data/workerzero.sqlite. /intercept remains an authenticated advisory endpoint; it does not reserve usage or authorize direct tool execution. Migrate clients to /v1/executions and gateway-owned tools.
+Fresh local installs store SQLite in `./workerzero.db`. `DB_PATH` overrides that location. Where `DB_PATH` is unset, existing alpha databases under `WZ_DATA_DIR/workerzero.sqlite` remain in use. Docker's init step copies the legacy volume database to `/app/data/workerzero.db` with SQLite's backup API and retains the original. Stop the old gateway before upgrading the volume.
+
+The original advisory `/intercept` form remains read-only. The SDK form explicitly opts in with `mode: "guard"`, reserves limits, and records approval decisions. The function still runs in the caller. Use `/v1/executions` for WorkerZero-owned HTTP dispatch.
+
+The guard budget is cumulative per agent identity. Unlocking or rotating a token does not reset usage. Token estimates and costs are supplied by the calling app and cannot be treated as verified provider billing. Use a fresh demo identity for repeat runs.

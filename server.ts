@@ -5,15 +5,18 @@ import { createApp } from './gateway/app.js';
 import { serveConsole } from './gateway/console.js';
 import { loadConfig } from './gateway/config.js';
 import { openStore } from './gateway/store.js';
+import { dbPath } from './gateway/paths.js';
 
 const dir = process.env.WZ_DATA_DIR || 'data';
 mkdirSync(dir, { recursive: true });
-const lock = path.join(dir, 'gateway.lock');
+const database = dbPath();
+mkdirSync(path.dirname(database), { recursive: true });
+const lock = database + '.lock';
 let lockFd: number;
 try { lockFd = openSync(lock, 'wx'); }
-catch { throw Error('Data directory locked. Stop the other gateway; after a crash remove gateway.lock from the data directory before restarting.'); }
+catch { throw Error('Database locked. Confirm the old gateway is stopped before removing ' + lock); }
 process.on('exit', () => { try { closeSync(lockFd); unlinkSync(lock); } catch {} });
-const db = openStore(path.join(dir, 'workerzero.sqlite'));
+const db = openStore(database);
 const secrets = JSON.parse(readFileSync(path.join(dir, 'credentials.json'), 'utf8'));
 const config = loadConfig(process.env.WZ_CONFIG || 'config/tools.json');
 const { app, engine } = createApp(db, config, secrets.fingerprintKey);
