@@ -3,7 +3,7 @@
 **Put approvals and limits in front of the tools your AI agents can run.**
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![CI Build Status](https://github.com/yashraj-cloud/WZ-V0.1/actions/workflows/ci.yml/badge.svg?branch=workerzero%2Fv1)](https://github.com/yashraj-cloud/WZ-V0.1/actions/workflows/ci.yml)
+[![CI Build Status](https://github.com/yashraj-cloud/workerzero/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashraj-cloud/workerzero/actions/workflows/ci.yml)
 [![Node 22](https://img.shields.io/badge/Node-22-339933)](#local-node-setup)
 
 ![WorkerZero Dashboard Demo](docs/demo.gif)
