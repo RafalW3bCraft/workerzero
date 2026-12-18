@@ -6,9 +6,7 @@
 [![CI Build Status](https://github.com/yashraj-cloud/workerzero/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashraj-cloud/workerzero/actions/workflows/ci.yml)
 [![Node 22](https://img.shields.io/badge/Node-22-339933)](#local-node-setup)
 
-![WorkerZero Dashboard Demo](docs/demo.gif)
-
-*Recording slot: save a 20-second GIF as `docs/demo.gif`. Show a denied export, then approve a pending report and show its result. Crop out credentials.*
+![WorkerZero dashboard showing successful report execution, a blocked export, and rate-limit enforcement](docs/dashboard.png)
 
 ## 60-second quickstart
 
