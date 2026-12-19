@@ -14,7 +14,13 @@ Block dangerous actions, approve sensitive operations, stop runaway loops, and i
 
 ## Interactive demo
 
-With Node.js 22 installed, clone the repository and run:
+With Node.js 22 installed, try the [verified developer preview](https://github.com/yashraj-cloud/workerzero/releases/tag/v1.0.0-alpha.2) in one command:
+
+```sh
+npm exec --yes --package=https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.2/workerzero-1.0.0-alpha.2.tgz -- workerzero demo
+```
+
+Or clone the repository and run:
 
 ```sh
 npm ci
@@ -58,23 +64,21 @@ Use the same dashboard with the token in `data/credentials.json`. In another ter
 
 ## Two-line Python and TypeScript SDK integration
 
-Install the dependency-free SDKs from this checkout:
+Install the dependency-free SDKs from the [release](https://github.com/yashraj-cloud/workerzero/releases/tag/v1.0.0-alpha.2):
 
 ```sh
-pip install ./sdk/python
-npm run pack:sdk
+pip install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.2/workerzero_sdk-1.0.0a2-py3-none-any.whl
+npm install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.2/workerzero-sdk-1.0.0-alpha.2.tgz
 ```
-
-In your agent's JavaScript project, install the generated `workerzero-sdk-1.0.0-alpha.2.tgz` using its absolute path with `npm install`.
 
 Both packages expose a gateway-owned execution client. Python also exports `Guard` and TypeScript exports `guardTool`. See [SDK examples and MCP configuration](docs/INTEGRATIONS.md). Public CI builds downloadable package artifacts for each passing commit.
 
 Set `WZ_AGENT_TOKEN` to an agent credential. Add the agent and matching argument fields to the registered tool in `config/tools.json`. The example assumes a local `read_ticket` function matching the demo's `ticketId` field.
 
-**Python 3.10+** — after importing `os` and `WorkerZero` from `sdk.python.workerzero`:
+**Python 3.10+** — after importing `os` and `Guard` from `workerzero`:
 
 ```python
-wz = WorkerZero(token=os.environ["WZ_AGENT_TOKEN"])
+wz = Guard(token=os.environ["WZ_AGENT_TOKEN"])
 read_ticket = wz.guard("read_ticket")(read_ticket)
 ```
 
@@ -83,7 +87,7 @@ Use `@wz.guard()` directly above a declaration when the Python function name equ
 **TypeScript** — import the wrapper and use the guarded function with a named-arguments object:
 
 ```ts
-import { guardTool } from './sdk/js/workerzero.js';
+import { guardTool } from 'workerzero-sdk';
 const guardedRead = guardTool('read_ticket', readTicket, { token: process.env.WZ_AGENT_TOKEN! });
 ```
 
