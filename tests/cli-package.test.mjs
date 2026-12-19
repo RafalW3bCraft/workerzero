@@ -31,6 +31,13 @@ test('compiled CLI starts an isolated demo and waits for an admin before looping
     const history = await fetch(url + '/v1/admin/executions', { headers }).then(r => r.json());
     assert(history.items.some(e => e.tool === 'delete_database' && e.state === 'blocked'));
     assert(history.items.some(e => e.tool === 'issue_refund' && e.state === 'succeeded'));
+    assert(history.items.some(e => e.tool === 'send_mass_email' && e.state === 'blocked'));
+    assert.equal((await fetch(url + '/demo/reset', { method: 'POST' })).status, 403);
+    assert.equal((await fetch(url + '/demo/reset', { method: 'POST', headers })).status, 200);
+    await waitFor(/Execution ID: [a-f0-9-]+[\s\S]*Execution ID: [a-f0-9-]+/);
+    const reset = await fetch(url + '/v1/admin/executions', { headers }).then(r => r.json());
+    assert(reset.items.some(e => e.tool === 'issue_refund' && e.state === 'pending' && e.id !== id));
+    assert(!reset.items.some(e => e.id === id));
   } finally {
     if (child.exitCode === null) {
       child.kill();

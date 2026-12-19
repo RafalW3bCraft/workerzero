@@ -10,3 +10,8 @@ test-results-edge
 playwright-report
 *.db*
 *.sqlite*
+*.whl
+*.tgz
+**/*.egg-info
+sdk/python/build
+sdk/js/dist

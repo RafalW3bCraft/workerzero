@@ -5,7 +5,7 @@ import { WorkerZero } from '../sdk/typescript.js';
 
 export function createMcpServer(url: string, token: string) {
   const gateway = new WorkerZero(url, token);
-  const server = new Server({ name: 'workerzero', version: '1.0.0-alpha.2' }, { capabilities: { tools: {} } });
+  const server = new Server({ name: 'workerzero', version: '1.0.0-alpha.3' }, { capabilities: { tools: {} } });
   const statusName = 'workerzero_execution_status';
   const result = (execution: Awaited<ReturnType<WorkerZero['get']>>) => ({
     content: [{ type: 'text' as const, text: JSON.stringify(execution) }],

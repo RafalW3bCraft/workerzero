@@ -5,8 +5,8 @@ Start the Docker demo or local gateway first. Save an agent token in the environ
 ## Installable SDKs
 
 ```sh
-pip install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.2/workerzero_sdk-1.0.0a2-py3-none-any.whl
-npm install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.2/workerzero-sdk-1.0.0-alpha.2.tgz
+pip install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.3/workerzero-1.0.0a3-py3-none-any.whl
+npm install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.3/workerzero-sdk-1.0.0-alpha.3.tgz
 ```
 
 To build from source instead:
@@ -16,7 +16,7 @@ pip install ./sdk/python
 npm run pack:sdk
 ```
 
-From your agent's JavaScript project, run `npm install /absolute/path/to/workerzero-sdk-1.0.0-alpha.2.tgz`.
+From your agent's JavaScript project, run `npm install /absolute/path/to/workerzero-sdk-1.0.0-alpha.3.tgz`.
 
 ```python
 import os

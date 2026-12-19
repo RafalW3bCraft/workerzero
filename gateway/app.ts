@@ -4,6 +4,17 @@ import { audit, issueCredential, type Store } from './store.js';
 import { ApiError, Engine } from './engine.js';
 import { randomUUID } from 'node:crypto';
 import type { ApprovalNotice } from './notifications.js';
+import { diffPolicies } from './decisions.js';
+
+function usageEstimate(usage?: { tokens?: number; costUsd?: number }) {
+  const tokens = usage?.tokens ?? 0;
+  const usd = usage?.costUsd ?? 0;
+  const micros = Math.ceil(usd * 1e6);
+  if (!Number.isSafeInteger(tokens) || tokens < 0 || typeof usd !== 'number' || usd < 0 || !Number.isSafeInteger(micros)) {
+    throw new ApiError(400, 'Expected non-negative token and cost estimates');
+  }
+  return { tokens, micros };
+}
 
 export function createApp(db: Store, config: Config, key: string, now = () => Date.now(), notify?: (notice: ApprovalNotice) => Promise<void>) {
   const app = express();
@@ -62,12 +73,7 @@ export function createApp(db: Store, config: Config, key: string, now = () => Da
     if (res.locals.identity.role !== 'agent') throw new ApiError(403, 'Use an agent credential');
     if (req.body?.mode === 'guard') {
       const { toolName, toolArgs, usage } = req.body;
-      const tokens = usage?.tokens ?? 0;
-      const usd = usage?.costUsd ?? 0;
-      const micros = Math.ceil(usd * 1e6);
-      if (!Number.isSafeInteger(tokens) || tokens < 0 || typeof usd !== 'number' || usd < 0 || !Number.isSafeInteger(micros)) {
-        throw new ApiError(400, 'Expected non-negative token and cost estimates');
-      }
+      const { tokens, micros } = usageEstimate(usage);
       engine.expire();
       const e = await engine.submit(res.locals.identity.id, { tool: toolName, arguments: toolArgs }, req.get('Idempotency-Key') ?? randomUUID(), { tokens, micros });
       if (e.state === 'pending') return res.status(202).json({ decision: 'PENDING', approvalId: e.id });
@@ -116,7 +122,7 @@ export function createApp(db: Store, config: Config, key: string, now = () => Da
     db.transaction(() => { db.prepare('UPDATE credentials SET locked=? WHERE id=?').run(action === 'lock' ? 1 : 0, id); audit(db, null, 'AGENT_' + action.toUpperCase()); })();
     res.json({ ok: true });
   }));
-  app.get('/v1/admin/policies', (_req, res) => res.json({ policyVersion: engine.version, ...config }));
+  app.get('/v1/admin/policies', (_req, res) => res.json({ policyVersion: engine.version, interactiveDemo: !!app.locals.interactiveDemo, ...config }));
   app.post('/v1/admin/policies/validate', wrap((req, res) => {
     try {
       const draft = validateConfig(req.body);
@@ -127,16 +133,45 @@ export function createApp(db: Store, config: Config, key: string, now = () => Da
   }));
   app.post('/v1/admin/policies/test', wrap((req, res) => {
     if (typeof req.body?.agent !== 'string' || typeof req.body?.tool !== 'string') throw new ApiError(400, 'Expected agent, tool, arguments');
-    res.json(engine.check(req.body.agent, req.body.tool, req.body.arguments));
+    const { agent, tool, arguments: args, mode, usage } = req.body;
+    if (mode !== undefined && !['gateway', 'guard'].includes(mode)) throw new ApiError(400, 'Unknown execution mode');
+    if (mode === 'gateway' && usage !== undefined) throw new ApiError(400, 'Usage estimates require guard mode');
+    res.json(engine.check(agent, tool, args, mode === 'guard' || usage !== undefined ? usageEstimate(usage) : undefined));
+  }));
+  app.post('/v1/admin/policies/diff', wrap((req, res) => {
+    let draft: Config;
+    try { draft = validateConfig(req.body); }
+    catch { throw new ApiError(400, 'Invalid policy draft'); }
+    const since = now() - 86_400_000;
+    const rows = db.prepare('SELECT id,agent,tool,mode,reason,policy,created FROM executions WHERE created>=? ORDER BY created DESC,rowid DESC LIMIT 501').all(since) as any[];
+    const impact = rows.slice(0, 500).map(row => {
+      const { original, evaluation } = engine.replay(row, draft);
+      return { id: row.id, agent: row.agent, tool: row.tool, created: row.created, original, evaluation };
+    });
+    const changed = impact.filter(item => item.evaluation.decision !== 'UNAVAILABLE' && item.original.reason !== item.evaluation.reason);
+    res.json({ changes: diffPolicies(config, draft), since, examined: impact.length, truncated: rows.length > 500,
+      unavailable: impact.filter(item => item.evaluation.decision === 'UNAVAILABLE').length,
+      newlyBlocked: changed.filter(item => item.evaluation.decision === 'BLOCK' && item.original.decision !== 'BLOCK').length, changed });
   }));
   app.get('/v1/admin/executions', wrap((req, res) => {
     engine.expire();
     const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 25));
     const offset = Math.max(0, Number(req.query.offset) || 0);
     if (!Number.isInteger(limit) || !Number.isInteger(offset)) throw new ApiError(400, 'Invalid pagination');
-    const filter = req.query.state === 'pending' ? " WHERE state='pending'" : '';
-    const total = (db.prepare('SELECT COUNT(*) AS n FROM executions' + filter).get() as any).n;
-    res.json({ total, items: db.prepare('SELECT * FROM executions' + filter + ' ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?').all(limit, offset).map(e => engine.view(e)) });
+    const conditions: string[] = [];
+    const values: string[] = [];
+    for (const key of ['agent', 'tool', 'state']) {
+      if (!req.query[key]) continue;
+      conditions.push(key + '=?');
+      values.push(String(req.query[key]));
+    }
+    if (req.query.search) {
+      conditions.push("instr(lower(id || ' ' || agent || ' ' || tool || ' ' || reason), lower(?)) > 0");
+      values.push(String(req.query.search).slice(0, 128));
+    }
+    const filter = conditions.length ? ' WHERE ' + conditions.join(' AND ') : '';
+    const total = (db.prepare('SELECT COUNT(*) AS n FROM executions' + filter).get(...values) as any).n;
+    res.json({ total, items: db.prepare('SELECT * FROM executions' + filter + ' ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?').all(...values, limit, offset).map(e => engine.view(e)) });
   }));
   app.get('/v1/admin/audit', wrap((req, res) => {
     const cursor = Number(req.query.after) || 0;
@@ -151,12 +186,10 @@ export function createApp(db: Store, config: Config, key: string, now = () => Da
   app.post('/v1/admin/executions/:id/replay', wrap((req, res) => {
     const execution = engine.get(req.params.id);
     if (!execution) throw new ApiError(404, 'Execution not found');
-    const args = JSON.parse(execution.args);
-    // Blocked and retention-pruned requests can lack their original arguments.
-    // Re-evaluate only the stored sanitized data, without an upstream call.
-    const evaluation = engine.check(execution.agent, execution.tool, args);
-    res.json({ simulation: true, originalState: execution.state, currentPolicy: engine.version,
-      evaluatedArguments: args, evaluation, mockDispatch: evaluation.decision === 'ALLOW' });
+    const { original, evaluation } = engine.replay(execution);
+    const live = engine.replay(execution, config, true).evaluation;
+    res.json({ simulation: true, originalState: execution.state, originalReason: execution.reason,
+      original, evaluation, live, currentPolicy: engine.version, mockDispatch: evaluation.decision === 'ALLOW' });
   }));
   app.post('/v1/admin/approvals/:id/:action', wrap(async (req, res) => {
     if (!['approve', 'deny'].includes(req.params.action)) throw new ApiError(404, 'Action not found');

@@ -3,6 +3,23 @@
 .execution-timeline li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-left: 2px solid #596b94; padding: 12px 16px; margin: 0 0 4px; }
 .execution-timeline time { font-family: ui-monospace, monospace; font-size: 12px; color: #a3adbd; }
 .grouped-call { display: block; margin: 5px 0; }
+.filters { display: grid; grid-template-columns: minmax(220px, 2fr) repeat(3,minmax(120px, 1fr)); gap: 10px; margin-bottom: 15px; }
+.card .filters > * { margin: 0; min-width: 0; font-size: 13px; border: 1px solid #49515e; }
+.filters select { background: #11151b; color: #e4e7ee; }
+[data-theme="light"] .filters select { background: white; color: #26364d; }
+.expand { display: block; font-size: 12px; margin-top: 7px; }
+.quick-view { max-width: 320px; margin-top: 12px; }
+.impact { border-left: 3px solid #dca54a; padding: 10px 14px; font-size: 19px; font-weight: 650; }
+.policy-diff { margin-top: 24px; overflow-wrap: anywhere; }
+.policy-diff td { max-width: 320px; }
+.card fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.workspace td { font-size: 13px; line-height: 1.45; }
+.workspace .metrics strong { font-size: 28px; }
+.workspace .metrics .card { padding: 18px 22px; }
+.execution-timeline li { position: relative; }
+.execution-timeline li::before { content: ""; position: absolute; left: -5px; background: #91acf5; width: 8px; height: 8px; border-radius: 50%; }
+@media(max-width: 1080px) { .filters { grid-template-columns: 1fr 1fr; } }
+@media(max-width: 500px) { .filters { grid-template-columns: 1fr; } }
 .policy-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 16px 0; }
 .policy-controls input[type=checkbox], .policy-checkbox input { width: auto; display: inline; margin: 0 6px 0 0; }
 .policy-checkbox { display: inline-block; margin: 0 12px 15px 0; }

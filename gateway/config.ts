@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { validConnectorArgs, validateConnector } from './connectors.js';
 
 export type Field = { type: 'string' | 'number' | 'boolean'; required?: boolean; maxLength?: number };
 export type Tool = {
-  name: string; url: string; method: 'POST'; agents: string[]; denied?: boolean;
+  name: string; url: string; method: 'POST' | 'PUT'; agents: string[]; denied?: boolean;
+  connector?: 'github-merge' | 'stripe-test-refund';
   approval?: boolean; redact: string[]; fields: Record<string, Field>;
   callsPerMinute: number; quota: number; credentialEnv?: string; resultFields: string[];
 };
@@ -19,11 +21,11 @@ export function validateConfig(input: unknown): Config {
   if (!c || c.version !== 1 || !Number.isInteger(c.retentionDays) || c.retentionDays < 1 || c.retentionDays > 3650 || !Array.isArray(c.tools) || !c.tools.length) throw Error('Invalid policy configuration');
   const names = new Set<string>();
   for (const t of c.tools) {
-    if (!t || !ident.test(t.name) || names.has(t.name) || t.method !== 'POST') throw Error('Invalid or duplicate tool');
+    if (!t || typeof t.name !== 'string' || !ident.test(t.name) || names.has(t.name) || t.method !== (t.connector === 'github-merge' ? 'PUT' : 'POST')) throw Error('Invalid or duplicate tool');
     names.add(t.name);
     const u = new URL(t.url);
     if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.hash || u.search) throw Error('Tool URL must be a fixed HTTP(S) URL without credentials, query, or fragment');
-    if (!Array.isArray(t.agents) || !t.agents.length || !t.agents.every(a => ident.test(a))) throw Error('Invalid agent permissions');
+    if (!Array.isArray(t.agents) || !t.agents.length || !t.agents.every(a => typeof a === 'string' && ident.test(a))) throw Error('Invalid agent permissions');
     if (!Number.isSafeInteger(t.callsPerMinute) || t.callsPerMinute < 1 || !Number.isSafeInteger(t.quota) || t.quota < 1) throw Error('Invalid call limits');
     if (!t.fields || typeof t.fields !== 'object' || Array.isArray(t.fields) || !Array.isArray(t.redact)) throw Error('Invalid fields');
     for (const [name, f] of Object.entries(t.fields)) {
@@ -35,6 +37,7 @@ export function validateConfig(input: unknown): Config {
     if (!Array.isArray(t.resultFields) || !t.resultFields.every(f => ident.test(f) && !['__proto__','constructor','prototype'].includes(f))) throw Error('Invalid result fields');
     if ([t.denied, t.approval].some(v => v !== undefined && typeof v !== 'boolean')) throw Error('Invalid policy flag');
     if (t.credentialEnv !== undefined && !/^[A-Z][A-Z0-9_]{0,80}$/.test(t.credentialEnv)) throw Error('Invalid credential variable');
+    validateConnector(t);
   }
   return c;
 }
@@ -42,6 +45,7 @@ export function loadConfig(file: string) { return validateConfig(JSON.parse(read
 export function validateArgs(tool: Tool, args: unknown): args is Record<string, string | number | boolean> {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
   const a = args as Record<string, unknown>;
+  if (!validConnectorArgs(tool, a)) return false;
   if (Object.keys(a).some(k => !Object.hasOwn(tool.fields, k))) return false;
   return Object.entries(tool.fields).every(([k, f]) => {
     const v = a[k];

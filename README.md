@@ -2,7 +2,7 @@
 
 **Give your AI agents tools without giving them unlimited power.**
 
-Block dangerous actions, approve sensitive operations, stop runaway loops, and inspect every tool call routed through WorkerZero. Self-hosted, MIT licensed, and no paid API needed for the demo.
+Review a GitHub merge at an exact commit, block bulk exports, and see which of yesterday's calls a proposed policy would have stopped. Self-hosted, MIT licensed, and no paid API needed for the demo.
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI Build Status](https://github.com/yashraj-cloud/workerzero/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashraj-cloud/workerzero/actions/workflows/ci.yml)
@@ -14,10 +14,10 @@ Block dangerous actions, approve sensitive operations, stop runaway loops, and i
 
 ## Interactive demo
 
-With Node.js 22 installed, try the [verified developer preview](https://github.com/yashraj-cloud/workerzero/releases/tag/v1.0.0-alpha.2) in one command:
+With Node.js 22 installed, try the [verified developer preview](https://github.com/yashraj-cloud/workerzero/releases/tag/v1.0.0-alpha.3) in one command:
 
 ```sh
-npm exec --yes --package=https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.2/workerzero-1.0.0-alpha.2.tgz -- workerzero demo
+npm exec --yes --package=https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.3/workerzero-1.0.0-alpha.3.tgz -- workerzero demo
 ```
 
 Or clone the repository and run:
@@ -27,11 +27,20 @@ npm ci
 npm run demo:interactive
 ```
 
-The CLI opens the browser and prints a temporary administrator token. Paste it into the console, inspect a blocked database deletion, then approve or deny a simulated $4,500 refund. Watch repeated calls pause the agent. All upstream actions are mocked and the isolated in-memory database disappears on exit. The first install and build time varies.
+The CLI opens the browser and prints a temporary administrator token. Paste it into the console, inspect a blocked database deletion and mass email, then approve or deny a simulated $4,500 refund. Watch repeated calls pause the agent. Use **Restart demo** to try again. All upstream actions are mocked and the isolated in-memory database disappears on exit.
 
 From a built CLI package, run `workerzero demo` (or `workerzero demo --no-open`). Use the Docker walkthrough below to test the protected network boundary.
 
-## 60-second quickstart
+## Try your own workflow
+
+| Workflow | What the developer controls |
+| --- | --- |
+| [GitHub pull requests](docs/CONNECTORS.md#github-pull-requests) | Pin a squash merge to a reviewed commit and require approval |
+| [Stripe sandbox](docs/CONNECTORS.md#stripe-test-mode-refunds) | Review the exact test refund amount and payment |
+| [PostgreSQL](docs/CONNECTORS.md#postgresql) | Read metadata and verify a delete request never reaches the adapter |
+| [MCP](docs/INTEGRATIONS.md#mcp-over-stdio) | Expose permitted tools to a local MCP client |
+
+## Docker quickstart
 
 Docker Compose builds the native SQLite module in the image. Once the image is built, start with:
 
@@ -64,11 +73,11 @@ Use the same dashboard with the token in `data/credentials.json`. In another ter
 
 ## Two-line Python and TypeScript SDK integration
 
-Install the dependency-free SDKs from the [release](https://github.com/yashraj-cloud/workerzero/releases/tag/v1.0.0-alpha.2):
+Install the dependency-free SDKs from the [release](https://github.com/yashraj-cloud/workerzero/releases/tag/v1.0.0-alpha.3):
 
 ```sh
-pip install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.2/workerzero_sdk-1.0.0a2-py3-none-any.whl
-npm install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.2/workerzero-sdk-1.0.0-alpha.2.tgz
+pip install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.3/workerzero-1.0.0a3-py3-none-any.whl
+npm install https://github.com/yashraj-cloud/workerzero/releases/download/v1.0.0-alpha.3/workerzero-sdk-1.0.0-alpha.3.tgz
 ```
 
 Both packages expose a gateway-owned execution client. Python also exports `Guard` and TypeScript exports `guardTool`. See [SDK examples and MCP configuration](docs/INTEGRATIONS.md). Public CI builds downloadable package artifacts for each passing commit.
@@ -110,7 +119,9 @@ Guard rules include best-effort redaction for common formats, a 20-call fixed mi
 
 ## Agent flight recorder
 
-Open any Activity execution to inspect its decision timeline, sanitized arguments and permitted result. Simulate replay against current policies without sending an upstream request. Group repeated calls, pause all agents, switch themes, and validate a draft policy file from Policies. Review the [policy templates](config/templates) for finance and database workflows. Enable optional Slack or Discord approval notifications using [Operations](docs/OPERATIONS.md).
+Search by agent, tool, execution ID or reason. Open a call to inspect its sanitized data, decision timeline and replay. Compare the decision at submission with current policy and counters. Simulations never dispatch upstream.
+
+In **Policies**, edit a draft and click **Compare permissions**. See the access changes and which of the latest 500 calls from the past 24 hours would have been blocked, using each call's recorded counters. Older records without context appear as unavailable. See [policy templates](config/templates) and [operations](docs/OPERATIONS.md) for draft deployment, retention, and optional Slack or Discord notifications.
 
 Run `npm run benchmark` to measure local gateway request latency against the mock service. See [measured sample results](docs/BENCHMARK.md).
 

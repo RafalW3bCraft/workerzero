@@ -58,6 +58,16 @@ Fresh local installs store SQLite in `./workerzero.db`. `DB_PATH` overrides that
 The original advisory `/intercept` form remains read-only. The SDK form explicitly opts in with `mode: "guard"`, reserves limits, and records approval decisions. The function still runs in the caller. Use `/v1/executions` for WorkerZero-owned HTTP dispatch.
 
 The guard budget is cumulative per agent identity. Unlocking or rotating a token does not reset usage. Token estimates and costs are supplied by the calling app and cannot be treated as verified provider billing. Use a fresh demo identity for repeat runs.
-# Approval notifications
+## Decision replay and policy changes
+
+The gateway stores each submission's lock state, call counts, budget totals, usage estimate and schema validation result. It discards blocked arguments. Decision context follows payload retention. Older installations lack that context for previous submissions, so those simulations return `UNAVAILABLE`. A changed schema also makes the simulation unavailable.
+
+Use `POST /v1/admin/policies/test` with `{"agent":"demo-agent","tool":"read_ticket","arguments":{"ticketId":"T-101"},"mode":"guard","usage":{"tokens":5001,"costUsd":0}}` to evaluate an SDK guard request. Gateway mode omits usage estimates.
+
+Under Policies, edit a draft and choose **Compare permissions**. This evaluates up to 500 submissions from the past 24 hours against the proposed policy using each call's original lock state and counters. The calculation treats each request independently. It cannot predict subsequent calls, approvals, provider results or downstream effects.
+
+The flight recorder shows the original submission, a replay using today's policy and historical counters, and a live estimate using current counters. A rate-limited agent may be locked today. No simulation consumes budget or calls an upstream.
+
+## Approval notifications
 
 Set `WZ_APPROVAL_WEBHOOK` in the gateway environment to a Slack incoming webhook URL or Discord webhook URL. Each newly created pending execution sends a best-effort notification with its tool, agent and execution ID. Sensitive arguments and results stay in WorkerZero; approvals still require administrator authentication in the dashboard. Delivery failures are logged without webhook URLs and never authorize execution or trigger retries. Your gateway needs outbound HTTPS access to use this feature. The isolated Docker demo has internal-only networks by default.

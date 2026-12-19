@@ -9,5 +9,7 @@ export function demoUpstream(token: string) {
   app.post('/tickets/read', (req, res) => res.json({ ticketId: req.body.ticketId, subject: 'Login link expired', status: 'open' }));
   app.post('/tickets/export', (_req, res) => res.json({ exported: true }));
   app.post('/reports', (_req, res) => res.json({ accepted: true }));
+  app.post('/refunds', (req, res) => res.json({ accepted: req.body.amount === 4500 && req.body.customerEmail === '[REDACTED]' }));
+  app.post(['/gmail/send', '/database/delete'], (_req, res) => res.status(403).json({ error: 'Sandbox policy failure' }));
   return app;
 }

@@ -1,12 +1,21 @@
 {
   "name": "workerzero",
-  "private": true,
-  "version": "1.0.0-alpha.2",
+  "version": "1.0.0-alpha.3",
+  "description": "Self-hosted AI tool gateway, MCP bridge and interactive approval demo",
+  "license": "MIT",
+  "repository": "git+https://github.com/yashraj-cloud/workerzero.git",
+  "exports": {
+    ".": {
+      "types": "./sdk/js/dist/js/index.d.ts",
+      "import": "./sdk/js/dist/js/index.js"
+    }
+  },
   "type": "module",
   "bin": {
     "workerzero": "dist/cli.js"
   },
   "files": [
+    "sdk/js/dist",
     "dist",
     "config/tools.json",
     "README.md",
@@ -20,6 +29,7 @@
     "dev": "tsx server.ts",
     "build": "vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js && esbuild scripts/cli.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/cli.js",
     "build:sdk": "tsc -p sdk/js/tsconfig.build.json",
+    "prepack": "npm run build && npm run build:sdk",
     "pack:sdk": "npm run build:sdk && npm pack ./sdk/js",
     "demo:interactive": "npm run build && node dist/cli.js demo",
     "mcp": "tsx scripts/cli.ts mcp",

@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "retentionDays": 30,
+  "tools": [{
+    "name": "refund_payment",
+    "connector": "stripe-test-refund",
+    "url": "https://api.stripe.com/v1/refunds",
+    "method": "POST",
+    "agents": ["finance-agent"],
+    "fields": {
+      "payment_intent": { "type": "string", "required": true, "maxLength": 128 },
+      "amount": { "type": "number", "required": true }
+    },
+    "approval": true,
+    "redact": [],
+    "resultFields": ["id", "status", "amount", "currency"],
+    "callsPerMinute": 2,
+    "quota": 10,
+    "credentialEnv": "WZ_STRIPE_TEST_KEY"
+  }]
+}

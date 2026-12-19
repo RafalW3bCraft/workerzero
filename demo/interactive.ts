@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import type { Server } from 'node:http';
 import { createApp } from '../gateway/app.js';
-import { loadConfig } from '../gateway/config.js';
+import { loadConfig, validateConfig } from '../gateway/config.js';
 import { serveConsole } from '../gateway/console.js';
 import { issueCredential, openStore } from '../gateway/store.js';
 import { demoUpstream } from './upstream.js';
@@ -31,15 +31,17 @@ export async function startInteractiveDemo(readLimit = 5) {
     tool.credentialEnv = 'WZ_INTERACTIVE_UPSTREAM_TOKEN';
   }
   config.tools.push(
-    { ...config.tools[1], name: 'delete_database', url: upstreamUrl + '/tickets/export' },
-    { ...config.tools[2], name: 'issue_refund', url: upstreamUrl + '/reports',
+    { ...config.tools[1], name: 'delete_database', url: upstreamUrl + '/database/delete', denied: true },
+    { ...config.tools[1], name: 'send_mass_email', url: upstreamUrl + '/gmail/send', denied: true,
+      fields: { recipients: { type: 'number', required: true } } },
+    { ...config.tools[2], name: 'issue_refund', url: upstreamUrl + '/refunds', approval: true,
       fields: { amount: { type: 'number', required: true }, customerEmail: { type: 'string', required: true } },
       redact: ['customerEmail'] }
   );
   const db = openStore(':memory:');
   const adminToken = issueCredential(db, 'admin', 'admin');
   const agentToken = issueCredential(db, 'demo-agent', 'agent');
-  const { app } = createApp(db, config, randomBytes(32).toString('hex'));
+  const { app } = createApp(db, validateConfig(config), randomBytes(32).toString('hex'));
   serveConsole(app, resolve(root, 'dist'));
   const server = app.listen(0, '127.0.0.1');
   const url = await listen(server);
@@ -48,7 +50,7 @@ export async function startInteractiveDemo(readLimit = 5) {
     await Promise.all([new Promise<void>(r => server.close(() => r())), new Promise<void>(r => upstream.close(() => r()))]);
     db.close();
   }
-  return { url, adminToken, agentToken, stop };
+  return { url, adminToken, agentToken, stop, app, db };
 }
 
 export async function runInteractiveDemo(openBrowser = true) {
@@ -67,10 +69,32 @@ export async function runInteractiveDemo(openBrowser = true) {
   }
   const stop = () => { void demo.stop().finally(() => process.exit(0)); };
   process.once('SIGINT', stop); process.once('SIGTERM', stop);
+  let active = false;
+  const run = async () => {
+    active = true;
+    try { await scenario(client); }
+    finally { active = false; }
+  };
+  demo.app.locals.interactiveDemo = true;
+  demo.app.post('/demo/reset', (req, res) => {
+    if (req.get('Authorization') !== 'Bearer ' + demo.adminToken) return void res.sendStatus(403);
+    if (active) return void res.status(409).json({ error: 'Finish the pending review and wait for the loop to stop first.' });
+    demo.db.transaction(() => {
+      demo.db.exec("DELETE FROM decision_context; DELETE FROM events; DELETE FROM executions; DELETE FROM usage; DELETE FROM guard_budget; UPDATE credentials SET locked=0 WHERE id='demo-agent'");
+    })();
+    void run().catch(() => console.error('Demo failed. Restart the CLI to try again.'));
+    res.json({ ok: true });
+  });
+  await run();
+}
+
+async function scenario(client: WorkerZero) {
   const read = await client.execute('read_ticket', { ticketId: 'T-101' });
   console.log('Read ticket:', read.state);
   const blocked = await client.execute('delete_database', {});
   console.log('Delete database:', blocked.state, blocked.reason);
+  const mail = await client.execute('send_mass_email', { recipients: 10000 });
+  console.log('Mock Gmail bulk send:', mail.state, mail.reason);
   const report = await client.execute('issue_refund', { amount: 4500, customerEmail: 'private@example.test' });
   console.log('Simulated $4,500 refund:', report.state, '— review in Approvals.');
   console.log('Execution ID:', report.id);

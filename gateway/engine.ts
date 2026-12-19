@@ -1,9 +1,10 @@
 import { randomUUID, createHmac } from 'node:crypto';
-import { canonical, hash, sanitize, validateArgs, type Config } from './config.js';
+import { canonical, hash, sanitize, type Config } from './config.js';
 import { audit, type Store } from './store.js';
 import { evaluate, reserve } from './policy.js';
 import { dispatch } from './transport.js';
-import { isDangerous, redactPatterns } from './guard-policy.js';
+import { redactPatterns } from './guard-policy.js';
+import { decide, snapshot, readContext, type Estimate, type Snapshot } from './decisions.js';
 import type { ApprovalNotice } from './notifications.js';
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
@@ -32,12 +33,30 @@ export class Engine {
       for (const e of this.db.prepare("SELECT id FROM executions WHERE state='pending' AND expires<=?").all(this.now()) as any[]) this.change(e.id, 'expired', 'APPROVAL_EXPIRED');
     })();
   }
-  check(agent: string, toolName: string, args: unknown) {
+  check(agent: string, toolName: string, args: unknown, estimate?: Estimate) {
     const t = this.config.tools.find(t => t.name === toolName);
-    const reason = evaluate(this.db, agent, t, this.now());
-    if (reason) return { decision: 'BLOCK', reason };
-    if (!validateArgs(t!, args)) return { decision: 'BLOCK', reason: 'INVALID_ARGUMENTS' };
-    return { decision: t!.approval ? 'PENDING' : 'ALLOW', reason: t!.approval ? 'APPROVAL_REQUIRED' : 'POLICY_PASS', arguments: sanitize(t!, args as any) };
+    const outcome = decide(agent, t, snapshot(this.db, agent, toolName, t, args, this.now(), estimate));
+    if (outcome.decision === 'BLOCK') return outcome;
+    const clean = sanitize(t!, args as Record<string, unknown>);
+    return { ...outcome, arguments: estimate ? redactPatterns(clean) : clean };
+  }
+  replay(row: any, draft = this.config, live = false) {
+    const saved = this.db.prepare('SELECT snapshot FROM decision_context WHERE execution=?').get(row.id) as { snapshot: string } | undefined;
+    const unavailable = { decision: 'UNAVAILABLE', reason: 'CONTEXT_NOT_RETAINED' };
+    if (!saved) return { original: { decision: 'UNAVAILABLE', reason: row.reason }, evaluation: unavailable };
+    const context: Snapshot = JSON.parse(saved.snapshot);
+    const historical = row.policy === this.version ? this.config : JSON.parse(
+      (this.db.prepare('SELECT config FROM policies WHERE version=?').get(row.policy) as { config: string }).config
+    ) as Config;
+    const previous = historical.tools.find(t => t.name === row.tool);
+    const tool = draft.tools.find(t => t.name === row.tool);
+    const original = decide(row.agent, previous, context);
+    // Only the original schema validation result is retained, never the blocked input.
+    if (tool && (tool.connector !== previous?.connector || canonical(previous?.fields) !== canonical(tool.fields))) {
+      return { original, evaluation: { decision: 'UNAVAILABLE', reason: 'SCHEMA_CHANGED' } };
+    }
+    const inputs = live ? { ...context, ...readContext(this.db, row.agent, row.tool, this.now()) } : context;
+    return { original, evaluation: decide(row.agent, tool, inputs) };
   }
   async submit(agent: string, body: any, idem: string, guard?: { tokens: number; micros: number }) {
     if (!body || typeof body.tool !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(body.tool) || Object.keys(body).some(k => !['tool', 'arguments'].includes(k))) throw new ApiError(400, 'Expected tool and arguments');
@@ -48,25 +67,22 @@ export class Engine {
       if (old) { if (old.fingerprint !== fingerprint) throw new ApiError(409, 'Idempotency key already used for another request'); return { row: old, fresh: false }; }
       const now = this.now();
       const t = this.config.tools.find(t => t.name === body.tool);
-      const policyTool = guard && t ? { ...t, callsPerMinute: Math.min(20, t.callsPerMinute) } : t;
-      let error = evaluate(this.db, agent, policyTool, now);
-      if (!error && guard && isDangerous(body.tool)) error = 'TOOL_DENIED';
-      if (!error && !validateArgs(t!, body.arguments)) error = 'INVALID_ARGUMENTS';
-      if (!error && guard) {
-        const usage = this.db.prepare('SELECT tokens,micros FROM guard_budget WHERE agent=?').get(agent) as { tokens: number; micros: number } | undefined;
-        if ((usage?.tokens ?? 0) + guard.tokens > 5000 || (usage?.micros ?? 0) + guard.micros > 5000000) error = 'BUDGET_EXCEEDED';
-        else this.db.prepare(`INSERT INTO guard_budget VALUES(?,?,?) ON CONFLICT(agent) DO UPDATE SET tokens=tokens+excluded.tokens,micros=micros+excluded.micros`).run(agent, guard.tokens, guard.micros);
+      const context = snapshot(this.db, agent, body.tool, t, body.arguments, now, guard);
+      const decision = decide(agent, t, context);
+      const blocked = decision.decision === 'BLOCK';
+      if (!blocked && guard) {
+        this.db.prepare(`INSERT INTO guard_budget VALUES(?,?,?) ON CONFLICT(agent) DO UPDATE SET tokens=tokens+excluded.tokens,micros=micros+excluded.micros`).run(agent, guard.tokens, guard.micros);
       }
-      const blocked = error !== null;
       const clean = blocked ? {} : sanitize(t!, body.arguments);
       const args = guard ? redactPatterns(clean) : clean;
       const state = blocked ? 'blocked' : t!.approval ? 'pending' : guard ? 'authorized' : 'running';
-      const reason = error ?? (t!.approval ? 'APPROVAL_REQUIRED' : 'POLICY_PASS');
+      const reason = decision.reason;
       if (['QUOTA_EXCEEDED', 'RATE_LIMIT_EXCEEDED', 'BUDGET_EXCEEDED'].includes(reason)) this.db.prepare('UPDATE credentials SET locked=1 WHERE id=?').run(agent);
       // Pending requests consume call budget too, preventing approval-queue floods.
       if (!blocked) reserve(this.db, agent, body.tool, now);
       const id = randomUUID();
       this.db.prepare('INSERT INTO executions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,NULL,?)').run(id, agent, idem, fingerprint, body.tool, JSON.stringify(args), this.version, state, reason, now, now, now + 30 * 60_000, guard ? 'guard' : 'gateway');
+      this.db.prepare('INSERT INTO decision_context VALUES(?,?)').run(id, JSON.stringify(context));
       audit(this.db, id, `${state}:${reason}`, now);
       return { row: this.get(id), fresh: true };
     }).immediate();

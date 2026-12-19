@@ -32,6 +32,14 @@ test('flagship workflow: read, blocked export, sanitized approval, loop lock and
   await page.getByRole('button', { name: 'Activity', exact: true }).click();
   await page.getByRole('button', { name: 'Refresh', exact: true }).click();
   await expect(page.getByText('RATE_LIMIT_EXCEEDED')).toBeVisible();
+  await page.getByLabel('Filter state').selectOption('blocked');
+  await expect(page.getByRole('button', {name: 'send_report', exact: true})).toHaveCount(0);
+  await page.getByLabel('Search executions').fill('bulk_export');
+  await expect(page.getByText('RATE_LIMIT_EXCEEDED')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Quick view' }).click();
+  await expect(page.locator('.quick-view')).toBeVisible();
+  await page.getByLabel('Search executions').fill('');
+  await page.getByLabel('Filter state').selectOption('');
   await page.getByRole('button', { name: 'send_report', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Execution timeline' })).toBeVisible();
   await expect(page.getByText('Approved by administrator', { exact: true })).toBeVisible();
@@ -44,6 +52,10 @@ test('flagship workflow: read, blocked export, sanitized approval, loop lock and
   await page.getByRole('button', { name: 'Policies', exact: true }).click();
   await page.getByRole('button', { name: 'Evaluate policy' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'AGENT_LOCKED' })).toBeVisible();
+  await page.getByLabel('Deny all calls').check();
+  await page.getByRole('button', { name: 'Compare permissions' }).click();
+  await expect(page.getByText('Permission changes')).toBeVisible();
+  await expect(page.getByText(/5 newly blocked/)).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Validate and download' }).click();
   expect((await download).suggestedFilename()).toBe('tools.json');

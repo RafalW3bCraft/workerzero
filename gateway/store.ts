@@ -19,6 +19,12 @@ export function openStore(file: string) {
     CREATE TABLE IF NOT EXISTS usage(agent TEXT NOT NULL, tool TEXT NOT NULL, started INTEGER NOT NULL, calls INTEGER NOT NULL, total INTEGER NOT NULL, PRIMARY KEY(agent, tool));
     CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT, execution TEXT, kind TEXT NOT NULL, created INTEGER NOT NULL);
     CREATE INDEX IF NOT EXISTS events_created ON events(created);
+    CREATE INDEX IF NOT EXISTS events_execution ON events(execution,seq);
+    CREATE INDEX IF NOT EXISTS executions_created ON executions(created);
+    CREATE TABLE IF NOT EXISTS decision_context(
+      execution TEXT PRIMARY KEY REFERENCES executions(id), snapshot TEXT NOT NULL
+    );
+    INSERT OR IGNORE INTO migrations VALUES(3);
     INSERT OR IGNORE INTO migrations VALUES(1);
   `);
   db.transaction(() => {

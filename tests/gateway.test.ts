@@ -81,6 +81,53 @@ test('flight recorder replay is non-dispatching and emergency pause is admin-onl
     assert.equal((await f.submit()).data.reason, 'AGENT_LOCKED');
   } finally { await f.cleanup(); }
 });
+test('SDK budget, dangerous tool and rate rules agree in dry runs, replay and live submissions', async () => {
+  const f = await fixture({ rate: 100 });
+  try {
+    const sample = { agent: 'a', mode: 'guard', tool: 'read', arguments: { query: 'secret@example.com' }, usage: { tokens: 5001 } };
+    const predict = (body: unknown) => f.call('/v1/admin/policies/test', body, f.admin);
+    assert.equal((await predict(sample)).data.reason, 'BUDGET_EXCEEDED');
+    assert.equal((await predict({ ...sample, usage: { costUsd: 5.01 } })).data.reason, 'BUDGET_EXCEEDED');
+    assert.equal((await predict({ ...sample, usage: { tokens: -1 } })).status, 400);
+    assert.equal((await predict({ ...sample, tool: 'drop_table' })).data.reason, 'TOOL_DENIED');
+    const blocked = await f.engine.submit('a', {tool:'read',arguments:sample.arguments}, randomUUID(), {tokens:5001,micros:0});
+    assert.equal(blocked.reason, 'BUDGET_EXCEEDED');
+    await f.call('/v1/admin/agents/a/unlock', {}, f.admin);
+    const replay = () => f.call('/v1/admin/executions/' + blocked.id + '/replay', {}, f.admin);
+    const result = (await replay()).data;
+    assert.equal(result.original.reason, blocked.reason);
+    assert.equal(result.evaluation.reason, blocked.reason);
+    assert.equal(result.live.reason, blocked.reason);
+    assert(!JSON.stringify(f.db.prepare('SELECT * FROM decision_context').all()).includes('secret@example.com'));
+    assert.equal(f.db.prepare('SELECT * FROM usage').get(), undefined);
+    f.db.prepare('DELETE FROM decision_context').run();
+    assert.equal((await replay()).data.evaluation.decision, 'UNAVAILABLE');
+    for (let i = 0; i < 20; i++) await f.engine.submit('a', {tool:'read',arguments:{}},randomUUID(),{tokens:1,micros:0});
+    assert.equal((await predict({ ...sample, usage: {} })).data.reason, 'RATE_LIMIT_EXCEEDED');
+    assert.equal(f.hits(), 0);
+  } finally { await f.cleanup(); }
+});
+test('permission diff estimates each historical call without modifying the active registry or dispatching', async () => {
+  const f = await fixture();
+  try {
+    await f.submit(); await f.submit();
+    const draft = structuredClone(f.config);
+    draft.tools[0].quota = 1;
+    draft.tools[1].agents = ['b'];
+    const route = '/v1/admin/policies/diff';
+    assert.equal((await f.call(route, draft)).status, 403);
+    const diff = (await f.call(route, draft, f.admin)).data;
+    assert.equal(diff.examined, 2);
+    assert.equal(diff.newlyBlocked, 1);
+    assert.equal(diff.changed[0].evaluation.reason, 'QUOTA_EXCEEDED');
+    assert(diff.changes.some((c: any) => c.field === 'agents'));
+    assert.equal(f.hits(), 2);
+    assert.equal((await f.call('/v1/admin/executions?state=succeeded&agent=a&tool=read&search=EXEC', undefined, f.admin)).data.total, 2);
+    assert.equal((await f.call('/v1/admin/executions?search=missing', undefined, f.admin)).data.total, 0);
+    f.advance(86_400_001);
+    assert.equal((await f.call(route, draft, f.admin)).data.examined, 0);
+  } finally { await f.cleanup(); }
+});
 test('community templates validate and draft validation never activates policies', async () => {
   for (const name of readdirSync('config/templates').filter(name => name.endsWith('.json'))) {
     assert(loadConfig('config/templates/' + name).tools.length > 0);

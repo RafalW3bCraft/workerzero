@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "WorkerZero API",
-    "version": "1.0.0-alpha.2",
+    "version": "1.0.0-alpha.3",
     "description": "Agent and administrator bearer credentials are distinct. No automatic retries of uncertain effects."
   },
   "servers": [
@@ -96,6 +96,17 @@
     }
   },
   "paths": {
+    "/v1/admin/policies/diff": {
+      "post": {
+        "summary": "Compare a registered policy draft and estimate per-call impact for the latest 500 submissions within 24 hours",
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object","required":["version","tools","retentionDays"]}}}},
+        "responses": {
+          "200": {"description":"Changed permissions, changed submissions, newly blocked count, unavailable records and truncation flag"},
+          "400": {"description":"Invalid policy draft"},
+          "403": {"description":"Administrator credential required"}
+        }
+      }
+    },
     "/v1/tools": {
       "get": {
         "summary": "Discover permitted registered tools using an agent credential",
@@ -119,7 +130,7 @@
     },
     "/v1/admin/executions/{id}/replay": {
       "post": {
-        "summary": "Simulate policy evaluation using stored sanitized arguments",
+        "summary": "Compare original submission, current policy at submission time, and live counters using retained decision inputs",
         "parameters": [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],
         "responses": {
           "200": {"description": "Simulation only, no dispatch or quota consumption"},

@@ -25,6 +25,7 @@ serveConsole(app);
 const server = app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1', () => console.log('WorkerZero listening on port ' + (process.env.PORT || 3000)));
 const interval = setInterval(() => {
   engine.expire();
+  db.prepare('DELETE FROM decision_context WHERE execution IN (SELECT id FROM executions WHERE updated<?)').run(Date.now() - config.retentionDays * 86400000);
   db.prepare('DELETE FROM events WHERE created<?').run(Date.now() - config.retentionDays * 86400000);
   db.prepare("UPDATE executions SET args='{}',result=NULL WHERE updated<? AND state NOT IN ('pending','running')").run(Date.now() - config.retentionDays * 86400000);
 }, 60_000);

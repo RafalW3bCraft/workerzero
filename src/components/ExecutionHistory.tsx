@@ -42,7 +42,7 @@ export default function ExecutionHistory({ id, updated, api }: { id: string; upd
       return <li key={event.seq}><time>{new Date(event.created).toLocaleTimeString()}</time>
         <span className={'status ' + state}>{state}</span><span>{explain(reason || state)}</span></li>;
     })}</ol> : <p className="muted">No retained timeline events.</p>}
-    <p className="hint">Replay evaluates the stored sanitized arguments against current policies and counters. It never calls the upstream or consumes quota.</p>
+    <p className="hint">Compare the original submission with today's policy using recorded counters (evaluation) and current counters (live). Missing context or changed schemas appear as unavailable. Replay consumes no quota and sends no requests upstream.</p>
     {simulation !== null && <pre role="status">{JSON.stringify(simulation, null, 2)}</pre>}
   </section>;
 }
