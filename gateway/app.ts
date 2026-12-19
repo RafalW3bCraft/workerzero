@@ -1,12 +1,13 @@
 import express from 'express';
-import { canonical, hash, type Config } from './config.js';
+import { canonical, hash, validateConfig, type Config } from './config.js';
 import { audit, issueCredential, type Store } from './store.js';
 import { ApiError, Engine } from './engine.js';
 import { randomUUID } from 'node:crypto';
+import type { ApprovalNotice } from './notifications.js';
 
-export function createApp(db: Store, config: Config, key: string, now = () => Date.now()) {
+export function createApp(db: Store, config: Config, key: string, now = () => Date.now(), notify?: (notice: ApprovalNotice) => Promise<void>) {
   const app = express();
-  const engine = new Engine(db, config, key, now);
+  const engine = new Engine(db, config, key, now, notify);
   app.disable('x-powered-by');
   app.set('query parser', 'simple');
   app.use((_req, res, next) => {
@@ -29,6 +30,22 @@ export function createApp(db: Store, config: Config, key: string, now = () => Da
   app.use(['/v1', '/intercept', '/approvals'], auth, express.json({ limit: '32kb', strict: true, inflate: false }));
   app.use(['/v1/admin', '/approvals/:id/approve'], admin);
   const wrap = (fn: (req: express.Request, res: express.Response) => any): express.RequestHandler => (req, res, next) => { Promise.resolve().then(() => fn(req, res)).catch(next); };
+  app.get('/v1/tools', wrap((_req, res) => {
+    const identity = res.locals.identity;
+    if (identity.role !== 'agent') throw new ApiError(403, 'Use an agent credential');
+    res.json(config.tools.filter(t => t.agents.includes(identity.id) && !t.denied).map(t => ({
+      name: t.name,
+      description: t.approval ? 'Requires human approval through WorkerZero.' : 'Execute through WorkerZero.',
+      inputSchema: {
+        type: 'object',
+        properties: Object.fromEntries(Object.entries(t.fields).map(([name, field]) => [name, {
+          type: field.type, ...(field.type === 'string' ? { maxLength: field.maxLength ?? 4000 } : {})
+        }])),
+        required: Object.entries(t.fields).filter(([, field]) => field.required).map(([name]) => name),
+        additionalProperties: false
+      }
+    })));
+  }));
   app.post('/v1/executions', wrap(async (req, res) => {
     if (res.locals.identity.role !== 'agent') throw new ApiError(403, 'Use an agent credential to execute tools');
     engine.expire();
@@ -77,6 +94,14 @@ export function createApp(db: Store, config: Config, key: string, now = () => Da
     res.json(await engine.resolve(req.params.id, true));
   }));
   app.get('/v1/admin/agents', (_req, res) => res.json(db.prepare("SELECT id,locked FROM credentials WHERE role='agent'").all().map((a: any) => ({ ...a, usage: db.prepare('SELECT tool,calls,total,started FROM usage WHERE agent=?').all(a.id) }))));
+  app.post('/v1/admin/agents/pause-all', (_req, res) => {
+    const count = db.transaction(() => {
+      const changed = db.prepare("UPDATE credentials SET locked=1 WHERE role='agent' AND locked=0").run().changes;
+      audit(db, null, 'ALL_AGENTS_PAUSED');
+      return changed;
+    })();
+    res.json({ count });
+  });
   app.post('/v1/admin/agents', wrap((req, res) => {
     const id = req.body?.id;
     if (typeof id !== 'string' || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(id) || id === 'admin') throw new ApiError(400, 'Invalid agent name');
@@ -92,6 +117,14 @@ export function createApp(db: Store, config: Config, key: string, now = () => Da
     res.json({ ok: true });
   }));
   app.get('/v1/admin/policies', (_req, res) => res.json({ policyVersion: engine.version, ...config }));
+  app.post('/v1/admin/policies/validate', wrap((req, res) => {
+    try {
+      const draft = validateConfig(req.body);
+      res.json({ valid: true, policyVersion: hash(canonical(draft)) });
+    } catch {
+      throw new ApiError(400, 'Invalid policy configuration. Check the destination, permissions, fields, and positive call limits.');
+    }
+  }));
   app.post('/v1/admin/policies/test', wrap((req, res) => {
     if (typeof req.body?.agent !== 'string' || typeof req.body?.tool !== 'string') throw new ApiError(400, 'Expected agent, tool, arguments');
     res.json(engine.check(req.body.agent, req.body.tool, req.body.arguments));
@@ -110,6 +143,20 @@ export function createApp(db: Store, config: Config, key: string, now = () => Da
     if (!Number.isSafeInteger(cursor) || cursor < 0) throw new ApiError(400, 'Invalid cursor');
     const items = db.prepare('SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT 100').all(cursor) as any[];
     res.json({ items, next: items.at(-1)?.seq ?? cursor });
+  }));
+  app.get('/v1/admin/executions/:id/events', wrap((req, res) => {
+    if (!engine.get(req.params.id)) throw new ApiError(404, 'Execution not found');
+    res.json(db.prepare('SELECT seq,kind,created FROM events WHERE execution=? ORDER BY seq').all(req.params.id));
+  }));
+  app.post('/v1/admin/executions/:id/replay', wrap((req, res) => {
+    const execution = engine.get(req.params.id);
+    if (!execution) throw new ApiError(404, 'Execution not found');
+    const args = JSON.parse(execution.args);
+    // Blocked and retention-pruned requests can lack their original arguments.
+    // Re-evaluate only the stored sanitized data, without an upstream call.
+    const evaluation = engine.check(execution.agent, execution.tool, args);
+    res.json({ simulation: true, originalState: execution.state, currentPolicy: engine.version,
+      evaluatedArguments: args, evaluation, mockDispatch: evaluation.decision === 'ALLOW' });
   }));
   app.post('/v1/admin/approvals/:id/:action', wrap(async (req, res) => {
     if (!['approve', 'deny'].includes(req.params.action)) throw new ApiError(404, 'Action not found');

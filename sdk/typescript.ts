@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto';
 export type Execution = { id: string; state: string; reason: string; result: Record<string, unknown> | null; [key: string]: unknown };
+export type RegisteredTool = { name: string; description: string; inputSchema: { type: 'object'; properties: Record<string, unknown>; required: string[]; additionalProperties: boolean } };
 export class WorkerZero {
   constructor(private url: string, private token: string) {}
-  private async request(path: string, options: RequestInit = {}): Promise<Execution> {
-    const r = await fetch(this.url + path, { ...options, headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json', ...options.headers }, signal: AbortSignal.timeout(15000) });
+  private async request<T = Execution>(path: string, options: RequestInit = {}): Promise<T> {
+    const r = await fetch(this.url.replace(/\/+$/, '') + path, { ...options, headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json', ...options.headers }, redirect: 'error', signal: AbortSignal.timeout(15000) });
     const data = await r.json();
     if (!r.ok && !data.id) throw Error(data.error || 'WorkerZero request failed');
     return data;
   }
+  tools() { return this.request<RegisteredTool[]>('/v1/tools'); }
   execute(tool: string, args: Record<string, unknown>, key = randomUUID()) {
     return this.request('/v1/executions', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify({ tool, arguments: args }) });
   }

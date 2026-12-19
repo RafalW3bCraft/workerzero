@@ -5,10 +5,12 @@ import uuid
 import urllib.request
 import urllib.error
 import urllib.parse
+from .workerzero import _NoRedirect
 
 class WorkerZero:
     def __init__(self, url, token):
         self.url, self.token = url.rstrip("/"), token
+        self._opener = urllib.request.build_opener(_NoRedirect())
 
     def _request(self, path, body=None, key=None):
         headers = {"Authorization": "Bearer " + self.token, "Content-Type": "application/json"}
@@ -16,7 +18,7 @@ class WorkerZero:
             headers["Idempotency-Key"] = key
         request = urllib.request.Request(self.url + path, data=None if body is None else json.dumps(body).encode(), headers=headers)
         try:
-            response = urllib.request.urlopen(request, timeout=15)
+            response = self._opener.open(request, timeout=15)
         except urllib.error.HTTPError as error:
             response = error
         with response:

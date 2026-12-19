@@ -1,12 +1,29 @@
 # WorkerZero
 
-**Put approvals and limits in front of the tools your AI agents can run.**
+**Give your AI agents tools without giving them unlimited power.**
+
+Block dangerous actions, approve sensitive operations, stop runaway loops, and inspect every tool call routed through WorkerZero. Self-hosted, MIT licensed, and no paid API needed for the demo.
 
 [![MIT License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![CI Build Status](https://github.com/yashraj-cloud/workerzero/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yashraj-cloud/workerzero/actions/workflows/ci.yml)
 [![Node 22](https://img.shields.io/badge/Node-22-339933)](#local-node-setup)
 
-![WorkerZero dashboard showing successful report execution, a blocked export, and rate-limit enforcement](docs/dashboard.png)
+![WorkerZero demo showing a blocked export, human approval, and execution timeline](docs/demo.gif)
+
+[View the dashboard screenshot](docs/dashboard.png). This 20-second animation uses captures from the real browser test.
+
+## Interactive demo
+
+With Node.js 22 installed, clone the repository and run:
+
+```sh
+npm ci
+npm run demo:interactive
+```
+
+The CLI opens the browser and prints a temporary administrator token. Paste it into the console, inspect a blocked database deletion, then approve or deny a simulated $4,500 refund. Watch repeated calls pause the agent. All upstream actions are mocked and the isolated in-memory database disappears on exit. The first install and build time varies.
+
+From a built CLI package, run `workerzero demo` (or `workerzero demo --no-open`). Use the Docker walkthrough below to test the protected network boundary.
 
 ## 60-second quickstart
 
@@ -40,6 +57,17 @@ npm run demo
 Use the same dashboard with the token in `data/credentials.json`. In another terminal, run `npm run demo:agent`. For a clean local setup, `DB_PATH` defaults to `./workerzero.db`. Existing alpha installs keep using `data/workerzero.sqlite` if present. Set `DB_PATH` before running setup and use that same path when starting the server. Keep the database and credentials together when backing up.
 
 ## Two-line Python and TypeScript SDK integration
+
+Install the dependency-free SDKs from this checkout:
+
+```sh
+pip install ./sdk/python
+npm run pack:sdk
+```
+
+In your agent's JavaScript project, install the generated `workerzero-sdk-1.0.0-alpha.2.tgz` using its absolute path with `npm install`.
+
+Both packages expose a gateway-owned execution client. Python also exports `Guard` and TypeScript exports `guardTool`. See [SDK examples and MCP configuration](docs/INTEGRATIONS.md). Public CI builds downloadable package artifacts for each passing commit.
 
 Set `WZ_AGENT_TOKEN` to an agent credential. Add the agent and matching argument fields to the registered tool in `config/tools.json`. The example assumes a local `read_ticket` function matching the demo's `ticketId` field.
 
@@ -75,6 +103,12 @@ The wrappers accept clean arguments, substitute sanitized arguments, reject bloc
 Guard rules include best-effort redaction for common formats, a 20-call fixed minute window per agent/tool or a lower configured cap, and cumulative limits of 5,000 tokens and $5 from **caller-reported** usage. Configure usage estimates on the SDK to count them. The gateway cannot independently meter spending or stop calls made outside it. Register each tool explicitly and use field-based redaction for sensitive values with unsupported formats.
 
 [OpenAPI for gateway execution](docs/openapi.json) · [Operations](docs/OPERATIONS.md) · [Threat model](docs/THREAT_MODEL.md) · [Release checks](docs/RELEASE_CHECKS.md)
+
+## Agent flight recorder
+
+Open any Activity execution to inspect its decision timeline, sanitized arguments and permitted result. Simulate replay against current policies without sending an upstream request. Group repeated calls, pause all agents, switch themes, and validate a draft policy file from Policies. Review the [policy templates](config/templates) for finance and database workflows. Enable optional Slack or Discord approval notifications using [Operations](docs/OPERATIONS.md).
+
+Run `npm run benchmark` to measure local gateway request latency against the mock service. See [measured sample results](docs/BENCHMARK.md).
 
 ## Contributing
 

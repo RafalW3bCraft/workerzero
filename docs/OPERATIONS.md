@@ -58,3 +58,6 @@ Fresh local installs store SQLite in `./workerzero.db`. `DB_PATH` overrides that
 The original advisory `/intercept` form remains read-only. The SDK form explicitly opts in with `mode: "guard"`, reserves limits, and records approval decisions. The function still runs in the caller. Use `/v1/executions` for WorkerZero-owned HTTP dispatch.
 
 The guard budget is cumulative per agent identity. Unlocking or rotating a token does not reset usage. Token estimates and costs are supplied by the calling app and cannot be treated as verified provider billing. Use a fresh demo identity for repeat runs.
+# Approval notifications
+
+Set `WZ_APPROVAL_WEBHOOK` in the gateway environment to a Slack incoming webhook URL or Discord webhook URL. Each newly created pending execution sends a best-effort notification with its tool, agent and execution ID. Sensitive arguments and results stay in WorkerZero; approvals still require administrator authentication in the dashboard. Delivery failures are logged without webhook URLs and never authorize execution or trigger retries. Your gateway needs outbound HTTPS access to use this feature. The isolated Docker demo has internal-only networks by default.

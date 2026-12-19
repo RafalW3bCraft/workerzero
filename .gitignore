@@ -18,3 +18,6 @@ playwright-report/
 .env*
 !.env.example
 bun.lock*
+*.tgz
+*.whl
+*.egg-info/

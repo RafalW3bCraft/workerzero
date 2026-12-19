@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "WorkerZero API",
-    "version": "1.0.0-alpha.1",
+    "version": "1.0.0-alpha.2",
     "description": "Agent and administrator bearer credentials are distinct. No automatic retries of uncertain effects."
   },
   "servers": [
@@ -96,6 +96,58 @@
     }
   },
   "paths": {
+    "/v1/tools": {
+      "get": {
+        "summary": "Discover permitted registered tools using an agent credential",
+        "responses": {
+          "200": {"description": "Names, descriptions and input schemas; destinations and credentials are omitted"},
+          "401": {"description": "Missing or invalid credential"},
+          "403": {"description": "Agent credential required"}
+        }
+      }
+    },
+    "/v1/admin/executions/{id}/events": {
+      "get": {
+        "summary": "Read the retained timeline for one execution",
+        "parameters": [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],
+        "responses": {
+          "200": {"description": "Ordered audit events"},
+          "403": {"description": "Administrator credential required"},
+          "404": {"description": "Unknown execution"}
+        }
+      }
+    },
+    "/v1/admin/executions/{id}/replay": {
+      "post": {
+        "summary": "Simulate policy evaluation using stored sanitized arguments",
+        "parameters": [{"name":"id","in":"path","required":true,"schema":{"type":"string"}}],
+        "responses": {
+          "200": {"description": "Simulation only, no dispatch or quota consumption"},
+          "403": {"description": "Administrator credential required"},
+          "404": {"description": "Unknown execution"}
+        }
+      }
+    },
+    "/v1/admin/agents/pause-all": {
+      "post": {
+        "summary": "Pause all active agents; dispatched operations may finish",
+        "responses": {
+          "200": {"description": "Count of newly paused agents"},
+          "403": {"description": "Administrator credential required"}
+        }
+      }
+    },
+    "/v1/admin/policies/validate": {
+      "post": {
+        "summary": "Validate a configuration draft without activating it",
+        "requestBody": {"required":true,"content":{"application/json":{"schema":{"type":"object"}}}},
+        "responses": {
+          "200": {"description": "Valid draft and policy hash"},
+          "400": {"description": "Invalid configuration"},
+          "403": {"description": "Administrator credential required"}
+        }
+      }
+    },
     "/v1/executions": {
       "post": {
         "summary": "Submit tool using an agent credential",

@@ -23,6 +23,29 @@ jobs:
         if: runner.os == 'Linux'
       - run: npm run build
       - run: npm run setup
+      - name: Build and verify installable packages
+        if: runner.os == 'Linux'
+        run: |
+          npm run pack:sdk
+          npm pack
+          npm install --prefix /tmp/wz-cli-install "$PWD/workerzero-1.0.0-alpha.2.tgz"
+          WZ_CLI_PATH=/tmp/wz-cli-install/node_modules/workerzero/dist/cli.js node --test tests/cli-package.test.mjs
+          mkdir -p /tmp/wz-package-check
+          npm install --prefix /tmp/wz-package-check "$PWD/workerzero-sdk-1.0.0-alpha.2.tgz"
+          cd /tmp/wz-package-check
+          node --input-type=module -e "import { WorkerZero, guardTool } from 'workerzero-sdk'; if (!WorkerZero || !guardTool) process.exit(1)"
+          cd "$GITHUB_WORKSPACE"
+          python -m pip wheel ./sdk/python --no-deps --wheel-dir .
+          python -m pip install --no-deps --target /tmp/wz-package-check workerzero_sdk-*.whl
+          cd /tmp/wz-package-check
+          PYTHONPATH=. python -c "from workerzero import WorkerZero, Guard, WorkerZeroBlockedError"
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: installable-packages
+          path: |
+            *.tgz
+            *.whl
   browser:
     runs-on: ubuntu-24.04
     steps:

@@ -1,0 +1,18 @@
+.console-actions { margin: -12px 0 20px; }
+.execution-timeline { list-style: none; padding: 0; margin: 16px 0; }
+.execution-timeline li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; border-left: 2px solid #596b94; padding: 12px 16px; margin: 0 0 4px; }
+.execution-timeline time { font-family: ui-monospace, monospace; font-size: 12px; color: #a3adbd; }
+.grouped-call { display: block; margin: 5px 0; }
+.policy-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 16px 0; }
+.policy-controls input[type=checkbox], .policy-checkbox input { width: auto; display: inline; margin: 0 6px 0 0; }
+.policy-checkbox { display: inline-block; margin: 0 12px 15px 0; }
+.card select { display: block; padding: 10px; margin-top: 8px; border-radius: 7px; font: inherit; }
+:root[data-theme="light"] { color: #1c2735; background: #f1f4f8; }
+[data-theme="light"] aside, [data-theme="light"] .card { background: #fff; border-color: #cbd5e1; }
+[data-theme="light"] button, [data-theme="light"] input, [data-theme="light"] textarea, [data-theme="light"] pre { background: #f5f7fa; color: #26364d; border-color: #a8b5c6; }
+[data-theme="light"] .primary, [data-theme="light"] .nav.active { background: #dce7ff; color: #203c75; }
+[data-theme="light"] .text-button { background: none; color: #2654a2; }
+[data-theme="light"] .muted, [data-theme="light"] .hint, [data-theme="light"] .eyebrow, [data-theme="light"] small, [data-theme="light"] dt, [data-theme="light"] th, [data-theme="light"] footer, [data-theme="light"] .execution-timeline time { color: #526176; }
+[data-theme="light"] td, [data-theme="light"] th { border-color: #d5dde8; }
+[data-theme="light"] .connection { color: #285d3b; }
+[data-theme="light"] .empty h2, [data-theme="light"] .empty h3 { color: #1c2735; }

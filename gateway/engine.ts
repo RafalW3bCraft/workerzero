@@ -4,11 +4,12 @@ import { audit, type Store } from './store.js';
 import { evaluate, reserve } from './policy.js';
 import { dispatch } from './transport.js';
 import { isDangerous, redactPatterns } from './guard-policy.js';
+import type { ApprovalNotice } from './notifications.js';
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }
 export class Engine {
   version: string;
-  constructor(public db: Store, public config: Config, private fingerprintKey: string, public now = () => Date.now()) {
+  constructor(public db: Store, public config: Config, private fingerprintKey: string, public now = () => Date.now(), private notify?: (notice: ApprovalNotice) => Promise<void>) {
     this.version = hash(canonical(config));
     db.prepare('INSERT OR IGNORE INTO policies VALUES(?,?,?)').run(this.version, canonical(config), now());
     db.transaction(() => {
@@ -70,6 +71,12 @@ export class Engine {
       return { row: this.get(id), fresh: true };
     }).immediate();
     if (e.fresh && e.row.state === 'running') await this.execute(e.row);
+    if (e.fresh && e.row.state === 'pending' && this.notify) {
+      const { id, tool, agent } = e.row;
+      void Promise.resolve().then(() => this.notify!({ id, tool, agent })).catch(() => {
+        console.warn('WorkerZero approval notification failed');
+      });
+    }
     return this.view(this.get(e.row.id));
   }
   async execute(e: any) {

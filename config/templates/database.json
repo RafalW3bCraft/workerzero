@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "retentionDays": 30,
+  "tools": [
+    {"name":"read_schema","url":"http://127.0.0.1:4001/schema","method":"POST","agents":["database-agent"],"fields":{"table":{"type":"string","required":true,"maxLength":64}},"redact":[],"resultFields":["columns"],"callsPerMinute":10,"quota":500,"credentialEnv":"DATABASE_PROXY_TOKEN"},
+    {"name":"delete_database","url":"http://127.0.0.1:4001/delete","method":"POST","agents":["database-agent"],"fields":{},"redact":[],"resultFields":[],"denied":true,"callsPerMinute":1,"quota":1,"credentialEnv":"DATABASE_PROXY_TOKEN"}
+  ]
+}

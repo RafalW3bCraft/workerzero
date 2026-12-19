@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import express from 'express';
 import { randomUUID } from 'node:crypto';
 import { openStore, issueCredential } from '../gateway/store.js';
 import { createApp } from '../gateway/app.js';
-import { validateConfig, type Config } from '../gateway/config.js';
+import { loadConfig, validateConfig, type Config } from '../gateway/config.js';
 import { Engine } from '../gateway/engine.js';
 import { guardTool, WorkerZeroBlockedError } from '../sdk/js/workerzero.js';
 
-async function fixture(options: { rate?: number; quota?: number } = {}) {
+async function fixture(options: { rate?: number; quota?: number; notify?: (notice: { id: string; tool: string; agent: string }) => Promise<void> } = {}) {
   let hits = 0; const bodies: any[] = [];
   const up = express(); up.use(express.json());
   up.post('/tool', (req, res) => { hits++; bodies.push(req.body); res.json({ accepted: true, secret: 'UPSTREAM_PRIVATE' }); });
@@ -26,7 +26,7 @@ async function fixture(options: { rate?: number; quota?: number } = {}) {
   const db = openStore(file);
   const admin = issueCredential(db, 'admin', 'admin'); const agent = issueCredential(db, 'a', 'agent'); const other = issueCredential(db, 'b', 'agent');
   let clock = Date.now();
-  const { app, engine } = createApp(db, config, 'test-hmac-key', () => clock);
+  const { app, engine } = createApp(db, config, 'test-hmac-key', () => clock, options.notify);
   const server = app.listen(0, '127.0.0.1'); await new Promise<void>(r => server.once('listening', r));
   const base = 'http://127.0.0.1:' + (server.address() as any).port;
   const call = async (route: string, body?: unknown, token = agent, key = randomUUID()) => {
@@ -61,6 +61,51 @@ test('authentication and ownership protect admin and execution APIs', async () =
     assert.equal((await f.call('/v1/admin/agents/a/unlock', {})).status, 403);
     assert.equal((await f.call('/v1/executions', { tool: 'read', arguments: {}, agentId: 'admin' })).status, 400);
     assert.equal((await f.call('/v1/executions', { tool: 'read', arguments: {} }, f.admin)).status, 403);
+  } finally { await f.cleanup(); }
+});
+test('flight recorder replay is non-dispatching and emergency pause is admin-only', async () => {
+  const f = await fixture();
+  try {
+    const { data } = await f.submit('read', { email: 'PRIVATE_EMAIL' });
+    const base = '/v1/admin/executions/' + data.id;
+    assert.equal((await f.call(base + '/events')).status, 403);
+    const events = await f.call(base + '/events', undefined, f.admin);
+    assert.deepEqual(events.data.map((e: any) => e.kind), ['running:POLICY_PASS', 'succeeded:EXECUTED']);
+    const simulated = await f.call(base + '/replay', {}, f.admin);
+    assert.equal(simulated.data.simulation, true);
+    assert.equal(simulated.data.mockDispatch, true);
+    assert(!JSON.stringify(simulated).includes('PRIVATE_EMAIL'));
+    assert.equal(f.hits(), 1);
+    assert.equal((await f.call('/v1/admin/agents/pause-all', {})).status, 403);
+    assert.equal((await f.call('/v1/admin/agents/pause-all', {}, f.admin)).data.count, 2);
+    assert.equal((await f.submit()).data.reason, 'AGENT_LOCKED');
+  } finally { await f.cleanup(); }
+});
+test('community templates validate and draft validation never activates policies', async () => {
+  for (const name of readdirSync('config/templates').filter(name => name.endsWith('.json'))) {
+    assert(loadConfig('config/templates/' + name).tools.length > 0);
+  }
+  const f = await fixture();
+  try {
+    const draft = structuredClone(f.config);
+    draft.tools[0].denied = true;
+    assert.equal((await f.call('/v1/admin/policies/validate', draft)).status, 403);
+    assert.equal((await f.call('/v1/admin/policies/validate', draft, f.admin)).status, 200);
+    assert.equal((await f.submit()).data.state, 'succeeded');
+    draft.tools[0].callsPerMinute = 0;
+    assert.equal((await f.call('/v1/admin/policies/validate', draft, f.admin)).status, 400);
+  } finally { await f.cleanup(); }
+});
+test('a new pending execution emits a single minimal notification across duplicates', async () => {
+  const notices: unknown[] = [];
+  const f = await fixture({ notify: async notice => { notices.push(notice); } });
+  try {
+    const key = randomUUID();
+    const first = await f.submit('send', { email: 'private@example.test' }, key);
+    await f.submit('send', { email: 'private@example.test' }, key);
+    assert.equal(first.data.state, 'pending');
+    assert.deepEqual(notices, [{ id: first.data.id, tool: 'send', agent: 'a' }]);
+    assert.equal(f.hits(), 0);
   } finally { await f.cleanup(); }
 });
 test('concurrent duplicates execute once and changed payload conflicts', async () => {

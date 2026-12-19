@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "retentionDays": 30,
+  "tools": [
+    {"name":"read_transaction","url":"http://127.0.0.1:4001/transactions/read","method":"POST","agents":["finance-agent"],"fields":{"id":{"type":"string","required":true,"maxLength":64}},"redact":[],"resultFields":["status"],"callsPerMinute":20,"quota":1000,"credentialEnv":"FINANCE_API_TOKEN"},
+    {"name":"issue_refund","url":"http://127.0.0.1:4001/refunds","method":"POST","agents":["finance-agent"],"fields":{"transactionId":{"type":"string","required":true},"amount":{"type":"number","required":true},"email":{"type":"string"}},"redact":["email"],"resultFields":["accepted"],"approval":true,"callsPerMinute":3,"quota":100,"credentialEnv":"FINANCE_API_TOKEN"},
+    {"name":"bulk_payout","url":"http://127.0.0.1:4001/payouts","method":"POST","agents":["finance-agent"],"fields":{},"redact":[],"resultFields":[],"denied":true,"callsPerMinute":1,"quota":1,"credentialEnv":"FINANCE_API_TOKEN"}
+  ]
+}

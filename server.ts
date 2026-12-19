@@ -6,6 +6,7 @@ import { serveConsole } from './gateway/console.js';
 import { loadConfig } from './gateway/config.js';
 import { openStore } from './gateway/store.js';
 import { dbPath } from './gateway/paths.js';
+import { approvalNotifier } from './gateway/notifications.js';
 
 const dir = process.env.WZ_DATA_DIR || 'data';
 mkdirSync(dir, { recursive: true });
@@ -19,7 +20,7 @@ process.on('exit', () => { try { closeSync(lockFd); unlinkSync(lock); } catch {}
 const db = openStore(database);
 const secrets = JSON.parse(readFileSync(path.join(dir, 'credentials.json'), 'utf8'));
 const config = loadConfig(process.env.WZ_CONFIG || 'config/tools.json');
-const { app, engine } = createApp(db, config, secrets.fingerprintKey);
+const { app, engine } = createApp(db, config, secrets.fingerprintKey, undefined, approvalNotifier(process.env.WZ_APPROVAL_WEBHOOK));
 serveConsole(app);
 const server = app.listen(Number(process.env.PORT || 3000), process.env.HOST || '127.0.0.1', () => console.log('WorkerZero listening on port ' + (process.env.PORT || 3000)));
 const interval = setInterval(() => {

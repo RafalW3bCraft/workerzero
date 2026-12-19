@@ -1,0 +1,16 @@
+{
+  "name": "workerzero-sdk",
+  "version": "1.0.0-alpha.2",
+  "type": "module",
+  "description": "Dependency-free WorkerZero agent execution and guard clients",
+  "license": "MIT",
+  "repository": "https://github.com/yashraj-cloud/workerzero",
+  "engines": { "node": ">=22" },
+  "files": ["dist", "README.md", "LICENSE"],
+  "exports": {
+    ".": {
+      "types": "./dist/js/index.d.ts",
+      "import": "./dist/js/index.js"
+    }
+  }
+}

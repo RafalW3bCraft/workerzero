@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "workerzero-sdk"
+version = "1.0.0a2"
+description = "Dependency-free WorkerZero gateway and guard clients"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "MIT"}
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/yashraj-cloud/workerzero"
+
+[tool.setuptools]
+packages = ["workerzero"]
+package-dir = {workerzero = "."}
